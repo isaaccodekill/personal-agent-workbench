@@ -1,476 +1,355 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
-import { useRef, useState } from "react";
-import { PlusIcon, Undo2Icon, MessageSquareIcon } from "lucide-react";
-import { useComposerDraftStore, type DraftId } from "../../composerDraftStore";
-import { randomUUID } from "../../lib/utils";
-import { Button } from "../ui/button";
 import {
-  canvasQuestion,
-  connectionPoints,
-  emptyCanvas,
-  parseCanvas,
-  type CanvasDocument,
-} from "../canvas/document";
+  Excalidraw,
+  convertToExcalidrawElements,
+  getSceneVersion,
+  CaptureUpdateAction,
+} from "@excalidraw/excalidraw";
+import type { ExcalidrawImperativeAPI, BinaryFiles } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import { observeResize } from "../../lib/observeResize";
+import { useEffect, useRef, useState } from "react";
+import { MessageCircleIcon, PlusIcon, XIcon, BotIcon } from "lucide-react";
+import type { DraftId } from "../../composerDraftStore";
+import { randomUUID } from "../../lib/utils";
+import { useTheme } from "../../hooks/useTheme";
+import { useThreadVisibleTurnItems } from "../../state/entities";
 import { useCanvasStore } from "../canvas/store";
+import { parseExcalidraw, renderMermaid } from "../canvas/imports";
+import { CanvasComment } from "../canvas/CanvasComment";
+import { diagramBlocks, emptyBoard, useBoardStore, type CanvasPin } from "../canvas/board";
+import "@excalidraw/excalidraw/index.css";
+import styles from "../canvas/canvas.module.css";
 
 export default function DiagramCanvasPanel({
   threadRef,
-  composerTarget,
 }: {
   threadRef: ScopedThreadRef;
   composerTarget: ScopedThreadRef | DraftId;
 }) {
   const key = scopedThreadKey(threadRef);
-  const doc = useCanvasStore((s) => s.documents[key] ?? emptyCanvas);
-  const canUndo = useCanvasStore((s) => (s.history[key]?.length ?? 0) > 0);
-  const dragOrigin = useRef<{
-    id: string;
-    x: number;
-    y: number;
-    clientX: number;
-    clientY: number;
-    scale: number;
-  } | null>(null);
-  const [drag, setDrag] = useState<{ id: string; x: number; y: number } | null>(null);
-  const displayedNodes = doc.nodes.map((n) =>
-    drag?.id === n.id ? { ...n, x: drag.x, y: drag.y } : n,
-  );
-  const [selected, setSelected] = useState<string | null>(null);
-  const [question, setQuestion] = useState("");
-  const [json, setJson] = useState<string | null>(null);
+  const board = useBoardStore((s) => s.boards[key] ?? emptyBoard);
+  const { resolvedTheme } = useTheme();
+  const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [commentMode, setCommentMode] = useState(false);
+  const [selectedPin, setSelectedPin] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [source, setSource] = useState("");
+  const [format, setFormat] = useState<"mermaid" | "excalidraw">("mermaid");
   const [notice, setNotice] = useState("");
-  const [connectTo, setConnectTo] = useState("");
-  const node = doc.nodes.find((n) => n.id === selected);
-  const edge = doc.edges.find((e) => e.id === selected);
-  const update = (candidate: CanvasDocument) => {
-    try {
-      useCanvasStore.getState().update(key, candidate);
+  const [rendering, setRendering] = useState(false);
+  const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
+  const host = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ width: 800, height: 700 });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observe the canvas viewport to keep comment bubbles inside it
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    return observeResize(element, ([entry]) => {
+      if (entry) setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+    });
+  }, []);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pending = useRef<{ elements: readonly ExcalidrawElement[]; files: BinaryFiles } | null>(
+    null,
+  );
+  const sceneVersion = useRef(-1);
+  const items = useThreadVisibleTurnItems(threadRef);
+  const suggestions = items
+    .flatMap(({ item }) =>
+      item.type === "assistant_message" && !item.streaming ? diagramBlocks(item.text) : [],
+    )
+    .slice(-8);
+  const [initial] = useState(() => {
+    const saved = useBoardStore.getState().boards[key];
+    const old = useCanvasStore.getState().documents[key];
+    const elements =
+      saved?.elements ??
+      (old
+        ? convertToExcalidrawElements(
+            [
+              ...old.nodes.map((n) => ({
+                type: "rectangle" as const,
+                id: n.id,
+                x: n.x,
+                y: n.y,
+                width: 180,
+                height: 80,
+                label: { text: n.label },
+                roughness: 0,
+              })),
+              ...old.edges.flatMap((e) => {
+                const a = old.nodes.find((n) => n.id === e.from),
+                  b = old.nodes.find((n) => n.id === e.to);
+                return a && b
+                  ? [
+                      {
+                        type: "arrow" as const,
+                        x: a.x + 180,
+                        y: a.y + 40,
+                        points: [
+                          [0, 0],
+                          [b.x - a.x - 180, b.y - a.y],
+                        ] as [number, number][],
+                      },
+                    ]
+                  : [];
+              }),
+            ],
+            { regenerateIds: false },
+          )
+        : []);
+    return {
+      elements,
+      files: saved?.files ?? {},
+      appState: {
+        viewBackgroundColor: resolvedTheme === "dark" ? "#212121" : "#f7f7f5",
+        currentItemFontFamily: 2,
+        currentItemRoughness: 0,
+      },
+      scrollToContent: true,
+    };
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush pending scene persistence when the canvas unmounts
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      if (pending.current) useBoardStore.getState().save(key, pending.current);
+    },
+    [key],
+  );
+  const persistScene = (elements: readonly ExcalidrawElement[], files: BinaryFiles) => {
+    const version = getSceneVersion(elements);
+    if (version === sceneVersion.current) return;
+    sceneVersion.current = version;
+    pending.current = { elements, files };
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (pending.current) {
+        try {
+          useBoardStore.getState().save(key, pending.current);
+          pending.current = null;
+        } catch {
+          setNotice(
+            "This board is too large for local storage. Export it from the canvas menu to keep a copy.",
+          );
+        }
+      }
+    }, 400);
+  };
+  const addDiagram = async (kind: "mermaid" | "excalidraw", value: string) => {
+    if (!api) throw new Error("Canvas is still loading.");
+    if (value.length > 500000) throw new Error("Diagram is too large.");
+    setRendering(true);
+    const renderDiagram = async () => {
+      let elements: readonly ExcalidrawElement[];
+      let files: BinaryFiles = {};
+      if (kind === "mermaid") {
+        const parsed = await renderMermaid(value);
+        elements = convertToExcalidrawElements(parsed.elements);
+        files = parsed.files ?? {};
+      } else {
+        const parsed = parseExcalidraw(value);
+        elements = parsed.elements;
+        files = parsed.files;
+      }
+      if (!elements.length) throw new Error("This diagram contains no elements.");
+      const existing = api.getSceneElements();
+      const right = existing.length ? Math.max(...existing.map((e) => e.x + e.width)) + 100 : 0;
+      const left = Math.min(...elements.map((e) => e.x));
+      const sourceId = randomUUID();
+      const shifted = elements.map((e) => ({
+        ...e,
+        x: e.x - left + right,
+        customData: { ...e.customData, canvasSourceId: sourceId },
+      }));
+      api.addFiles(Object.values(files));
+      api.updateScene({
+        elements: [...existing, ...shifted],
+        captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+      });
+      api.scrollToContent(shifted, { fitToContent: true });
+      const saved = useBoardStore.getState().boards[key] ?? emptyBoard;
+      useBoardStore.getState().save(key, {
+        elements: [...existing, ...shifted],
+        files: { ...api.getFiles(), ...files },
+        sources: [...saved.sources, { id: sourceId, source: value }].slice(-20),
+      });
+      setImportOpen(false);
       setNotice("");
-      return true;
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "Could not update diagram.");
-      return false;
-    }
+    };
+    return renderDiagram().finally(() => setRendering(false));
   };
-  const ask = (prompt: string) => {
-    const drafts = useComposerDraftStore.getState();
-    const existing = drafts.getComposerDraft(composerTarget)?.prompt ?? "";
-    drafts.setPrompt(
-      composerTarget,
-      [existing, canvasQuestion(doc, node || edge ? selected : null, prompt)]
-        .filter(Boolean)
-        .join("\n\n"),
-    );
-    setNotice("Added to your chat draft. Review it and send when ready.");
-    setQuestion("");
+  const pin = board.pins.find((p) => p.id === selectedPin);
+  const openPin = (x: number, y: number) => {
+    const created: CanvasPin = { id: randomUUID(), x, y, comments: [] };
+    if (api)
+      useBoardStore
+        .getState()
+        .save(key, { elements: api.getSceneElements(), files: api.getFiles() });
+    useBoardStore.getState().savePin(key, created);
+    setSelectedPin(created.id);
+    setCommentMode(false);
   };
-  const fieldClass =
-    "w-full rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  const pinX = pin ? (pin.x + viewport.x) * viewport.zoom : 0;
+  const pinY = pin ? (pin.y + viewport.y) * viewport.zoom : 0;
   return (
-    <section
-      className="workbench-enter flex h-full min-h-0 flex-col bg-background"
-      aria-label="Diagram canvas"
-    >
-      <header className="flex flex-wrap items-center gap-2 border-b border-border p-3">
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate text-sm font-medium">{doc.title}</h2>
-          <p className="text-xs text-muted-foreground">
-            Revision {doc.revision} · Saved on this device
-          </p>
-        </div>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Undo canvas change"
-          disabled={!canUndo}
-          onClick={() => useCanvasStore.getState().undo(key)}
-        >
-          <Undo2Icon />
-        </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={doc.nodes.length >= 100}
+    <div ref={host} className={styles["workbench-canvas"]} aria-label="Diagram canvas">
+      <Excalidraw
+        excalidrawAPI={setApi}
+        initialData={initial}
+        theme={resolvedTheme}
+        name="Workbench canvas"
+        onChange={(elements, _state, files) => persistScene(elements, files)}
+        onScrollChange={(x, y, zoom) => setViewport({ x, y, zoom: zoom.value })}
+        UIOptions={{
+          canvasActions: {
+            export: { saveFileToDisk: true },
+            loadScene: true,
+            saveToActiveFile: false,
+            toggleTheme: false,
+          },
+        }}
+      />
+      <div className={styles["canvas-tools"]}>
+        <button aria-label="Add a diagram" onClick={() => setImportOpen(!importOpen)}>
+          <PlusIcon size={18} />
+        </button>
+        <button
+          aria-label="Comment anywhere"
+          aria-pressed={commentMode}
           onClick={() => {
-            const id = randomUUID();
-            if (
-              update({
-                ...doc,
-                nodes: [
-                  ...doc.nodes,
-                  {
-                    id,
-                    label: `Idea ${doc.nodes.length + 1}`,
-                    detail: "",
-                    x: 40 + (doc.nodes.length % 4) * 230,
-                    y: 40 + (Math.floor(doc.nodes.length / 4) % 5) * 110,
-                  },
-                ],
-              })
+            setCommentMode(!commentMode);
+            setSelectedPin(null);
+          }}
+        >
+          <MessageCircleIcon size={18} />
+        </button>
+        <button
+          aria-label="Ask agent about the canvas"
+          onClick={() =>
+            openPin(
+              size.width / 2 / viewport.zoom - viewport.x,
+              size.height / 2 / viewport.zoom - viewport.y,
             )
-              setSelected(id);
-          }}
+          }
         >
-          <PlusIcon />
-          Node
-        </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setJson(json === null ? JSON.stringify(doc, null, 2) : null)}
-        >
-          Diagram JSON
-        </Button>
-      </header>
-      <div className="min-h-0 flex-1 overflow-auto scrollbar-gutter-both p-3">
-        {doc.nodes.length === 0 ? (
-          <div className="mx-auto max-w-sm py-10 text-center">
-            <h3 className="text-lg font-medium">Make an idea visible</h3>
-            <p className="my-3 text-sm text-muted-foreground">
-              Add your first node, or ask the agent to draft a diagram. Select any node or
-              connection to discuss it.
-            </p>
-            <Button
-              variant="secondary"
-              onClick={() =>
-                ask(
-                  "Create a diagram for our current discussion. Return only a JSON document using this canvas schema: version 1, the current revision, title, nodes [{id,label,detail,x,y}], edges [{id,from,to,label}]. Use unique IDs; x from 0 to 820 and y from 0 to 540. Keep existing IDs when revising. I will apply it through Diagram JSON.",
-                )
-              }
-            >
-              Draft with agent
-            </Button>
-          </div>
-        ) : null}
-        <svg
-          viewBox="0 0 1000 640"
-          className="min-w-[520px] w-full rounded-xl border border-border bg-muted/20"
-          aria-label="Editable diagram"
-        >
-          <defs>
-            <marker
-              id={`arrow-${threadRef.threadId}`}
-              markerWidth="8"
-              markerHeight="8"
-              refX="7"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M0,0 L8,4 L0,8" fill="currentColor" />
-            </marker>
-          </defs>
-          {doc.edges.map((e) => {
-            const a = displayedNodes.find((n) => n.id === e.from),
-              b = displayedNodes.find((n) => n.id === e.to);
-            if (!a || !b) return null;
-            const points = connectionPoints(a, b);
-            return (
-              <g
-                key={e.id}
-                role="button"
-                tabIndex={0}
-                aria-label={`Connection: ${e.label || `${a.label} to ${b.label}`}`}
-                aria-pressed={selected === e.id}
-                className="cursor-pointer text-muted-foreground outline-none focus:text-primary"
-                onClick={() => setSelected(e.id)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    setSelected(e.id);
-                  }
-                }}
-              >
-                <line {...points} stroke="transparent" strokeWidth="18" />
-                <line
-                  {...points}
-                  stroke={selected === e.id ? "var(--primary)" : "currentColor"}
-                  strokeWidth="2"
-                  markerEnd={`url(#arrow-${threadRef.threadId})`}
-                />
-                <text
-                  x={(a.x + b.x) / 2 + 90}
-                  y={(a.y + b.y) / 2 + 30}
-                  fill="currentColor"
-                  fontSize="13"
-                  textAnchor="middle"
-                >
-                  {e.label}
-                </text>
-              </g>
-            );
-          })}
-          {displayedNodes.map((n) => (
-            <g
-              key={n.id}
-              role="button"
-              tabIndex={0}
-              aria-label={`Node: ${n.label}`}
-              aria-pressed={selected === n.id}
-              className="touch-none cursor-grab outline-none focus:text-primary active:cursor-grabbing"
-              onPointerDown={(event) => {
-                if (event.button !== 0) return;
-                const svg = event.currentTarget.ownerSVGElement;
-                if (!svg) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                dragOrigin.current = {
-                  id: n.id,
-                  x: n.x,
-                  y: n.y,
-                  clientX: event.clientX,
-                  clientY: event.clientY,
-                  scale: 1000 / svg.getBoundingClientRect().width,
-                };
-                setSelected(n.id);
-              }}
-              onPointerMove={(event) => {
-                const origin = dragOrigin.current;
-                if (!origin || origin.id !== n.id) return;
-                setDrag({
-                  id: n.id,
-                  x: Math.max(
-                    0,
-                    Math.min(820, origin.x + (event.clientX - origin.clientX) * origin.scale),
-                  ),
-                  y: Math.max(
-                    0,
-                    Math.min(540, origin.y + (event.clientY - origin.clientY) * origin.scale),
-                  ),
-                });
-              }}
-              onPointerUp={() => {
-                if (drag && dragOrigin.current)
-                  update({
-                    ...doc,
-                    nodes: doc.nodes.map((v) =>
-                      v.id === drag.id ? { ...v, x: drag.x, y: drag.y } : v,
-                    ),
-                  });
-                dragOrigin.current = null;
-                setDrag(null);
-              }}
-              onPointerCancel={() => {
-                dragOrigin.current = null;
-                setDrag(null);
-              }}
-              onClick={() => setSelected(n.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault();
-                  setSelected(n.id);
-                }
-                const delta = (
-                  {
-                    ArrowLeft: [-10, 0],
-                    ArrowRight: [10, 0],
-                    ArrowUp: [0, -10],
-                    ArrowDown: [0, 10],
-                  } as Record<string, number[]>
-                )[event.key];
-                if (delta) {
-                  event.preventDefault();
-                  update({
-                    ...doc,
-                    nodes: doc.nodes.map((v) =>
-                      v.id === n.id
-                        ? {
-                            ...v,
-                            x: Math.max(0, Math.min(820, v.x + delta[0]!)),
-                            y: Math.max(0, Math.min(540, v.y + delta[1]!)),
-                          }
-                        : v,
-                    ),
-                  });
-                }
-              }}
-            >
-              <rect
-                x={n.x}
-                y={n.y}
-                width="180"
-                height="80"
-                rx="14"
-                fill="var(--card)"
-                stroke={selected === n.id ? "var(--primary)" : "currentColor"}
-                strokeWidth={selected === n.id ? 2 : 0.5}
-              />
-              <foreignObject x={n.x + 12} y={n.y + 12} width="156" height="56">
-                <div className="line-clamp-3 text-center text-sm text-foreground">{n.label}</div>
-              </foreignObject>
-            </g>
-          ))}
-        </svg>
-        {node || edge ? (
-          <div
-            className="mt-3 space-y-3 rounded-xl border border-border p-3"
-            key={`${selected}:${doc.revision}`}
-          >
-            <label className="block text-xs text-muted-foreground">
-              Selected {node ? "node" : "connection"}
-              <input
-                className={`${fieldClass} mt-1`}
-                aria-label="Element label"
-                defaultValue={node?.label ?? edge?.label}
-                maxLength={120}
-                onBlur={(event) => {
-                  const label = event.target.value;
-                  if (label === (node?.label ?? edge?.label)) return;
-                  update({
-                    ...doc,
-                    nodes: doc.nodes.map((n) => (n.id === selected ? { ...n, label } : n)),
-                    edges: doc.edges.map((e) => (e.id === selected ? { ...e, label } : e)),
-                  });
-                }}
-              />
-            </label>
-            {node ? (
-              <>
-                <p className="text-xs text-muted-foreground">
-                  Drag a node, or focus it and use arrow keys to move it.
-                </p>
-                <label className="block text-xs text-muted-foreground">
-                  Notes
-                  <textarea
-                    className={`${fieldClass} mt-1`}
-                    defaultValue={node.detail}
-                    maxLength={2000}
-                    onBlur={(event) => {
-                      if (node.detail !== event.target.value)
-                        update({
-                          ...doc,
-                          nodes: doc.nodes.map((n) =>
-                            n.id === selected ? { ...n, detail: event.target.value } : n,
-                          ),
-                        });
-                    }}
-                  />
-                </label>
-                <div className="flex gap-2">
-                  <select
-                    aria-label="Connect to node"
-                    className={fieldClass}
-                    value={connectTo}
-                    onChange={(event) => setConnectTo(event.target.value)}
-                  >
-                    <option value="">Connect to…</option>
-                    {doc.nodes
-                      .filter((n) => n.id !== selected)
-                      .map((n) => (
-                        <option key={n.id} value={n.id}>
-                          {n.label}
-                        </option>
-                      ))}
-                  </select>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={
-                      !doc.nodes.some((n) => n.id === connectTo && n.id !== selected) ||
-                      doc.edges.length >= 200
-                    }
-                    onClick={() =>
-                      update({
-                        ...doc,
-                        edges: [
-                          ...doc.edges,
-                          { id: randomUUID(), from: node.id, to: connectTo, label: "" },
-                        ],
-                      })
-                    }
-                  >
-                    Connect
-                  </Button>
-                </div>
-              </>
-            ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                update({
-                  ...doc,
-                  nodes: doc.nodes.filter((n) => n.id !== selected),
-                  edges: doc.edges.filter(
-                    (e) => e.id !== selected && e.from !== selected && e.to !== selected,
-                  ),
-                });
-                setSelected(null);
-              }}
-            >
-              Remove selected
-            </Button>
-          </div>
-        ) : null}
-        {json !== null ? (
-          <div className="mt-3 space-y-2">
-            <label className="block text-xs text-muted-foreground">
-              Copy this document, or paste the agent's revised JSON.
-              <textarea
-                aria-label="Diagram JSON"
-                className={`${fieldClass} mt-1 min-h-48 font-mono text-xs`}
-                value={json}
-                onChange={(event) => setJson(event.target.value)}
-              />
-            </label>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                if (json.length > 500_000) {
-                  setNotice("Diagram is too large.");
-                  return;
-                }
-                try {
-                  if (update(parseCanvas(JSON.parse(json)))) {
-                    setJson(null);
-                    setSelected(null);
-                  }
-                } catch (error) {
-                  setNotice(error instanceof Error ? error.message : "Invalid diagram JSON.");
-                }
-              }}
-            >
-              Apply diagram
-            </Button>
-          </div>
-        ) : null}
+          <BotIcon size={18} />
+        </button>
       </div>
-      <footer className="space-y-2 border-t border-border p-3">
-        <p className="text-xs text-muted-foreground">
-          {node
-            ? `Discussing “${node.label}”`
-            : edge
-              ? "Discussing selected connection"
-              : "Discussing the whole diagram"}
-        </p>
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (question.trim()) ask(question);
+      {commentMode && (
+        <button
+          className={styles["canvas-pin-layer"]}
+          aria-label="Place comment pin"
+          autoFocus
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setCommentMode(false);
+          }}
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            openPin(
+              (e.clientX - box.left) / viewport.zoom - viewport.x,
+              (e.clientY - box.top + 60) / viewport.zoom - viewport.y,
+            );
           }}
         >
-          <input
-            aria-label="Ask about canvas selection"
-            className={fieldClass}
-            placeholder="Explain this, or suggest an improvement…"
-            value={question}
-            onChange={(event) => setQuestion(event.target.value)}
+          <span>Click anywhere to start a conversation · Esc to cancel</span>
+        </button>
+      )}
+      {board.pins.map((p, index) => (
+        <button
+          key={p.id}
+          className={`${styles["canvas-pin"]} ${selectedPin === p.id ? styles["canvas-pin-active"] : ""}`}
+          style={{
+            left: (p.x + viewport.x) * viewport.zoom,
+            top: (p.y + viewport.y) * viewport.zoom,
+          }}
+          aria-label={`Open comment ${index + 1}`}
+          onClick={() => setSelectedPin(selectedPin === p.id ? null : p.id)}
+        >
+          {index + 1}
+        </button>
+      ))}
+      {pin && (
+        <div
+          className={styles["canvas-comment-position"]}
+          style={{
+            left: Math.max(12, Math.min(pinX + 40, size.width - 372)),
+            top: Math.max(64, Math.min(pinY - 20, size.height - 430)),
+          }}
+        >
+          <CanvasComment
+            key={pin.id}
+            boardKey={key}
+            pin={pin}
+            parentRef={threadRef}
+            onClose={() => setSelectedPin(null)}
+            onDiagram={addDiagram}
           />
-          <Button
-            type="submit"
-            variant="secondary"
-            size="icon"
-            aria-label="Add canvas question to chat"
-            disabled={!question.trim()}
+        </div>
+      )}
+      {importOpen && (
+        <section className={styles["canvas-import"]} aria-label="Add diagram">
+          <header>
+            <strong>Add a diagram</strong>
+            <button aria-label="Close diagram import" onClick={() => setImportOpen(false)}>
+              <XIcon size={18} />
+            </button>
+          </header>
+          {suggestions.length > 0 && (
+            <div className={styles["canvas-suggestions"]}>
+              {suggestions.map((s, i) => (
+                <button
+                  key={s.source}
+                  disabled={rendering}
+                  onClick={() =>
+                    void addDiagram(s.format, s.source).catch((e: unknown) =>
+                      setNotice(e instanceof Error ? e.message : "Could not render diagram."),
+                    )
+                  }
+                >
+                  Agent diagram {i + 1} · {s.format}
+                </button>
+              ))}
+            </div>
+          )}
+          <p>Paste Mermaid, including UML class and sequence diagrams, or an Excalidraw scene.</p>
+          <select
+            aria-label="Diagram format"
+            value={format}
+            onChange={(e) => setFormat(e.target.value as typeof format)}
           >
-            <MessageSquareIcon />
-          </Button>
-        </form>
-        <p role="status" className="text-xs text-muted-foreground">
+            <option value="mermaid">Mermaid / UML</option>
+            <option value="excalidraw">Excalidraw</option>
+          </select>
+          <textarea
+            aria-label="Diagram source"
+            placeholder={"flowchart LR\n  Idea --> Agent --> Canvas"}
+            value={source}
+            onChange={(e) => setSource(e.target.value)}
+          />
+          <button
+            className={styles["canvas-apply"]}
+            disabled={rendering || !source.trim()}
+            onClick={() =>
+              void addDiagram(format, source).catch((e: unknown) =>
+                setNotice(e instanceof Error ? e.message : "Could not render diagram."),
+              )
+            }
+          >
+            {rendering ? "Rendering…" : "Add to canvas"}
+          </button>
+        </section>
+      )}
+      {notice && (
+        <div className={styles["canvas-notice"]} role="alert">
           {notice}
-        </p>
-      </footer>
-    </section>
+          <button aria-label="Dismiss canvas notice" onClick={() => setNotice("")}>
+            <XIcon size={14} />
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

@@ -4,45 +4,34 @@ import { userEvent } from "vite-plus/test/browser";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { render } from "../../../test/render";
-import { useCanvasStore } from "../canvas/store";
-import { emptyCanvas } from "../canvas/document";
-import { useComposerDraftStore } from "../../composerDraftStore";
+import { useBoardStore } from "../canvas/board";
 import DiagramCanvasPanel from "./DiagramCanvasPanel";
 
-it("adds selected diagram context to an existing draft and undoes deletion", async () => {
+it("keeps a comment attached to its pin across reopening and reload", async () => {
   const ref = scopeThreadRef(EnvironmentId.make("canvas-test"), ThreadId.make("canvas-thread"));
   const key = scopedThreadKey(ref);
-  useCanvasStore.setState({
-    documents: {
-      [key]: {
-        ...emptyCanvas,
-        nodes: [
-          { id: "agent", label: "Agent", detail: "Runs tools", x: 40, y: 40 },
-          { id: "tool", label: "Tool", detail: "", x: 320, y: 40 },
-        ],
-        edges: [{ id: "calls", from: "agent", to: "tool", label: "Calls" }],
-      },
-    },
-    history: {},
-  });
-  useComposerDraftStore.getState().setPrompt(ref, "Existing question");
-  await using screen = await render(<DiagramCanvasPanel threadRef={ref} composerTarget={ref} />);
-  await userEvent.click(screen.getByRole("button", { name: "Connection: Calls", exact: true }));
-  await expect.element(screen.getByRole("textbox", { name: "Element label" })).toHaveValue("Calls");
-  await userEvent.click(screen.getByRole("button", { name: "Node: Agent", exact: true }));
-  await userEvent.type(
-    screen.getByRole("textbox", { name: "Ask about canvas selection" }),
-    "Explain this",
+  useBoardStore.setState({ boards: {} });
+  await using screen = await render(
+    <div style={{ width: 1000, height: 700 }}>
+      <DiagramCanvasPanel threadRef={ref} composerTarget={ref} />
+    </div>,
   );
-  await userEvent.click(screen.getByRole("button", { name: "Add canvas question to chat" }));
-  const draft = useComposerDraftStore.getState().getComposerDraft(ref)?.prompt;
-  expect(draft).toContain("Existing question");
-  expect(draft).toContain('"selectedId": "agent"');
-  expect(draft).toContain("Explain this");
-  await userEvent.click(screen.getByRole("button", { name: "Remove selected" }));
-  expect(useCanvasStore.getState().documents[key]?.nodes).toHaveLength(1);
-  await userEvent.click(screen.getByRole("button", { name: "Undo canvas change" }));
-  await expect
-    .element(screen.getByRole("button", { name: "Node: Agent", exact: true }))
-    .toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Ask agent about the canvas" }));
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "Canvas comment", exact: true }),
+    "Clarify this connection",
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Send comment" }));
+  const before = useBoardStore.getState().boards[key]!.pins[0]!;
+  expect(before.comments[0]?.text).toBe("Clarify this connection");
+  await userEvent.click(screen.getByRole("button", { name: "Close comment" }));
+  await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+  await userEvent.click(screen.getByRole("button", { name: "Open comment 1" }));
+  await expect.element(screen.getByText("Clarify this connection")).toBeVisible();
+  const storage = useBoardStore.persist.getOptions().storage!;
+  const saved = await storage.getItem("workbench:canvas:boards:v1");
+  useBoardStore.setState({ boards: {} });
+  await storage.setItem("workbench:canvas:boards:v1", saved!);
+  await useBoardStore.persist.rehydrate();
+  expect(useBoardStore.getState().boards[key]!.pins[0]).toEqual(before);
 });

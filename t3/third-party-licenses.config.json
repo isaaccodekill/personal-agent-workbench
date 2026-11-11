@@ -230,6 +230,16 @@
   ],
   "packageOverrides": [
     {
+      "name": "@excalidraw/excalidraw",
+      "version": "0.18.1",
+      "license": "MIT",
+      "sourceUrl": "https://github.com/excalidraw/excalidraw/tree/v0.18.1",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2020 Excalidraw"]
+      }
+    },
+    {
       "name": "entities",
       "version": "8.1.0",
       "license": "BSD-2-Clause",
@@ -321,7 +331,9 @@
       "version": "0.4.0",
       "license": "Apache-2.0 AND OFL-1.1",
       "generatedNotices": [
-        { "licenseId": "Apache-2.0" },
+        {
+          "licenseId": "Apache-2.0"
+        },
         {
           "licenseId": "OFL-1.1",
           "copyrights": [

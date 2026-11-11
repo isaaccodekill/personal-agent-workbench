@@ -222,9 +222,10 @@ vp i
 vp run dev --home-dir /absolute/path/to/isolated-t3-dev-data --no-seed
 ```
 
-Keep development state separate from your installed T3 app. The first canvas
-preview saves diagrams locally and uses a reviewed JSON import for agent edits;
-it is not yet the automatic tool-driven canvas described in the roadmap.
+Keep development state separate from your installed T3 app. The canvas uses Excalidraw, with pinned @agent discussions and Mermaid/UML
+imports. Agent replies offer diagrams to add to the board. Boards and pins stay
+local to this device; agent conversations use T3’s server. Direct canvas tools
+and cross-device board persistence remain future work.
 
 Because T3 is nested in this repository, configure `git config diff.relative true`
 before running `vp run check:changed HEAD` so changed-file checks resolve paths

@@ -340,20 +340,25 @@ question and answer when the thread wakes; the question stays unanswered.
 
 ## Diagram canvas (workbench preview)
 
-On web and desktop, open the right panel's **+ → Canvas**. Add nodes, drag them
-into place, and select a node to edit its label, notes, or connections. Arrow keys
-move a focused node. Select a connection to edit its label. Undo reverses edits
-made during the current session.
+On web and desktop, open **+ → Canvas** for an infinite drawing surface. Pan with
+the hand tool or space-drag, zoom, draw, and edit shapes directly. The canvas
+opens large; restore the panel size to keep the main conversation beside it.
 
-Select an element and ask a question at the bottom of the canvas. The question
-and diagram context are added to your chat draft for review; nothing is sent
-automatically and existing draft text is preserved.
+Use the floating comment button, then click anywhere to pin a discussion.
+Comments stay with that canvas location as you pan and zoom. Mention **@agent**
+to send a question to a separate discussion using the main conversation's
+provider and context. Replies appear inside the comment bubble. Start the main
+conversation before using @agent. Open the full discussion for tool approvals,
+questions, or interruption controls.
 
-**Draft with agent** prepares a request for a diagram. In this first preview,
-apply the agent's returned document through **Diagram JSON → Apply diagram**.
-Changes based on an older revision are rejected: copy the latest document and
-ask the agent to revise that version. Direct agent updates are not yet connected.
+Ask the agent for Mermaid (including UML class or sequence diagrams) or an
+Excalidraw scene. Use **Add diagram to canvas** on a comment reply, or the **+**
+button to choose diagrams from the main chat or paste diagram source. Diagrams
+are added alongside existing content; they do not replace it. Flowcharts become
+editable shapes; some Mermaid formats render as a single image. PlantUML source
+is not supported in this preview.
 
-Diagrams are saved per conversation on this device. They are not synchronized
-with other devices and are not included in server conversation backups. Native
-mobile does not yet offer this panel.
+Boards and pin locations are saved on this device, separately from the server's
+agent discussions. They are not synchronized across devices. Export drawings
+from the canvas menu to keep a portable copy; Excalidraw exports do not include
+comment pins. Native mobile does not yet have the canvas interface.

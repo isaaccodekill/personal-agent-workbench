@@ -3971,7 +3971,10 @@ export default function ChatView(props: ChatViewProps) {
           onAddDiff={addDiffSurfaceStable}
           onAddCanvas={
             activeThreadRef
-              ? () => useRightPanelStore.getState().open(activeThreadRef, "canvas")
+              ? () => {
+                  useRightPanelStore.getState().open(activeThreadRef, "canvas");
+                  useRightPanelStore.getState().setMaximized(activeThreadRef, true);
+                }
               : undefined
           }
           onAddFiles={addFilesSurfaceStable}

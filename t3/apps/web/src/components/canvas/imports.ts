@@ -1,0 +1,86 @@
+import { restoreElements } from "@excalidraw/excalidraw";
+import { randomUUID } from "../../lib/utils";
+import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
+import type { BinaryFiles } from "@excalidraw/excalidraw/types";
+
+export function parseExcalidraw(source: string) {
+  if (source.length > 500_000) throw new Error("Diagram is too large.");
+  const value: unknown = JSON.parse(source);
+  if (
+    !value ||
+    typeof value !== "object" ||
+    !("type" in value) ||
+    value.type !== "excalidraw" ||
+    !("elements" in value) ||
+    !Array.isArray(value.elements) ||
+    value.elements.length > 2000
+  ) {
+    throw new Error("Expected an Excalidraw scene with an elements array.");
+  }
+  const ids = new Set<string>();
+  for (const element of value.elements) {
+    if (
+      !element ||
+      typeof element !== "object" ||
+      typeof element.id !== "string" ||
+      ids.has(element.id) ||
+      ![element.x, element.y, element.width, element.height].every(Number.isFinite)
+    ) {
+      throw new Error("Diagram elements must have unique IDs and finite positions and sizes.");
+    }
+    ids.add(element.id);
+  }
+  const files: BinaryFiles = {};
+  if ("files" in value && value.files && typeof value.files === "object") {
+    for (const [id, file] of Object.entries(value.files)) {
+      if (
+        !file ||
+        typeof file !== "object" ||
+        typeof file.dataURL !== "string" ||
+        !/^data:image\/(png|jpeg|webp|gif|svg\+xml);/.test(file.dataURL) ||
+        file.id !== id ||
+        typeof file.mimeType !== "string" ||
+        !Number.isFinite(file.created)
+      ) {
+        throw new Error("Diagram images must be embedded image data.");
+      }
+      files[id] = file;
+    }
+  }
+  const restored = restoreElements(value.elements as ExcalidrawElement[], null, {
+    repairBindings: true,
+  });
+  const remapped = new Map(restored.map((e) => [e.id, randomUUID()]));
+  const groups = new Map(restored.flatMap((e) => e.groupIds).map((id) => [id, randomUUID()]));
+  const elements = restored.map((e) => ({
+    ...e,
+    id: remapped.get(e.id)!,
+    groupIds: e.groupIds.map((id) => groups.get(id)!),
+    frameId: e.frameId ? (remapped.get(e.frameId) ?? null) : null,
+    boundElements:
+      e.boundElements?.flatMap((b) =>
+        remapped.has(b.id) ? [{ ...b, id: remapped.get(b.id)! }] : [],
+      ) ?? null,
+    ...("containerId" in e
+      ? { containerId: e.containerId ? (remapped.get(e.containerId) ?? null) : null }
+      : {}),
+    ...("startBinding" in e
+      ? {
+          startBinding:
+            e.startBinding && remapped.has(e.startBinding.elementId)
+              ? { ...e.startBinding, elementId: remapped.get(e.startBinding.elementId)! }
+              : null,
+          endBinding:
+            e.endBinding && remapped.has(e.endBinding.elementId)
+              ? { ...e.endBinding, elementId: remapped.get(e.endBinding.elementId)! }
+              : null,
+        }
+      : {}),
+  }));
+  return { elements, files };
+}
+
+export async function renderMermaid(source: string) {
+  const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
+  return parseMermaidToExcalidraw(source, { maxEdges: 400, maxTextSize: 50000 });
+}

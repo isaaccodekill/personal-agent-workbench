@@ -1,0 +1,322 @@
+.workbench-canvas {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--background);
+}
+.workbench-canvas :global(.excalidraw) {
+  --default-font: var(--font-sans);
+  --ui-font: var(--font-sans);
+}
+.canvas-tools {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 4px 20px #0000000b;
+}
+.canvas-tools button,
+.canvas-comment header button,
+.canvas-import header button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+.canvas-tools button:hover,
+.canvas-tools button[aria-pressed="true"] {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.canvas-pin-layer {
+  position: absolute;
+  inset: 60px 0 0;
+  z-index: 4;
+  cursor: crosshair;
+}
+.canvas-pin-layer span {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 10px 18px;
+  border-radius: 20px;
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 12px;
+  pointer-events: none;
+}
+.canvas-pin {
+  position: absolute;
+  z-index: 5;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--card);
+  border-radius: 50% 50% 50% 4px;
+  background: #6262d9;
+  color: white;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 3px 10px #0003;
+  cursor: pointer;
+}
+.canvas-pin-active {
+  outline: 3px solid #8585f255;
+}
+.canvas-comment-position {
+  position: absolute;
+  z-index: 8;
+  width: min(360px, calc(100% - 24px));
+}
+.canvas-comment {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow:
+    0 16px 48px #0002,
+    0 2px 8px #00000008;
+  font-size: 13px;
+}
+.canvas-comment header,
+.canvas-import header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 500;
+}
+.canvas-comment-messages {
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.canvas-comment-message {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.canvas-comment-message > div {
+  min-width: 0;
+  flex: 1;
+}
+.canvas-comment-message strong {
+  font-weight: 600;
+  font-size: 12px;
+}
+.canvas-comment-message p {
+  margin-top: 5px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  color: var(--muted-foreground);
+}
+.canvas-avatar {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #edc565;
+  color: #403415;
+  font-size: 9px;
+  font-weight: 600;
+}
+.canvas-avatar-agent {
+  background: #dedaff;
+  color: #6257a5;
+}
+.canvas-comment-empty {
+  color: var(--muted-foreground);
+  padding: 14px 0;
+}
+.canvas-comment-empty p {
+  color: var(--foreground);
+  margin: 10px 0 4px;
+}
+.canvas-comment-empty small {
+  line-height: 1.6;
+}
+.canvas-comment form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+}
+.canvas-comment textarea {
+  resize: none;
+  width: 100%;
+  min-height: 40px;
+  max-height: 100px;
+  outline: none;
+  padding: 9px 0;
+  font: inherit;
+  background: transparent;
+}
+.canvas-send {
+  width: 32px;
+  height: 32px;
+  margin-bottom: 5px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #4a9fe8;
+  color: white;
+  cursor: pointer;
+}
+.canvas-send:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.canvas-import {
+  position: absolute;
+  top: 64px;
+  right: 16px;
+  z-index: 9;
+  width: min(400px, calc(100% - 32px));
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--card);
+  box-shadow: 0 12px 40px #0002;
+  padding-bottom: 16px;
+}
+.canvas-import p {
+  padding: 14px 16px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.canvas-import select {
+  margin: 0 16px 10px;
+  font-size: 12px;
+  background: var(--muted);
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.canvas-import textarea {
+  display: block;
+  width: calc(100% - 32px);
+  min-height: 140px;
+  resize: vertical;
+  margin: 0 16px 12px;
+  padding: 12px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  font: 12px/1.6 monospace;
+}
+.canvas-apply {
+  display: inline-block;
+  margin-top: 10px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+.canvas-import > .canvas-apply {
+  margin-left: 16px;
+}
+.canvas-apply:disabled {
+  opacity: 0.5;
+}
+.canvas-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 16px 0;
+  font-size: 12px;
+}
+.canvas-suggestions button {
+  background: var(--muted);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.canvas-error {
+  color: var(--destructive);
+}
+.canvas-notice {
+  position: absolute;
+  z-index: 10;
+  bottom: 60px;
+  left: 20px;
+  right: 20px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.canvas-reply {
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.canvas-reply p {
+  margin: 6px 0;
+}
+.canvas-reply h1,
+.canvas-reply h2,
+.canvas-reply h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 10px 0 4px;
+}
+.canvas-reply ul,
+.canvas-reply ol {
+  padding-left: 18px;
+}
+.canvas-reply ul {
+  list-style: disc;
+}
+.canvas-reply ol {
+  list-style: decimal;
+}
+.canvas-reply pre {
+  overflow: auto;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--muted);
+  font-size: 11px;
+}
+.canvas-reply table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+  font-size: 11px;
+}
+.canvas-reply th,
+.canvas-reply td {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 8px;
+  text-align: left;
+}
+.canvas-reply a {
+  color: var(--primary);
+  text-decoration: underline;
+}
