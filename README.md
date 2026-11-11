@@ -4,7 +4,7 @@ A personal, extensible desktop agent application built around a customized T3 Co
 
 The ambition is to own the whole experience: how the agent reasons and works, which models it uses, how tools and skills behave, how results are visualized, and how the system improves over time. The eventual deliverable is our own macOS application distributed as a DMG.
 
-**Status:** planning repository. An initial T3 + OMP setup has been tested separately. This repository does not yet contain a T3 fork, application code, canvas extension, scheduler, or durability service. Project name is a working title.
+**Status:** initial implementation. T3 source lives in `t3/`, imported from upstream as a Git subtree. The first workbench changes cover typography, a charcoal dark palette, panel motion, side-chat handoff feedback, and a local diagram canvas. Direct OMP canvas tools, a scheduler, and a durability service are not implemented. Project name is a working title.
 
 ## The grand idea
 
@@ -209,3 +209,24 @@ The desired harness should support browser and desktop interaction. OMP document
 - [Previously explored pi-durable-t3 bridge](https://github.com/mgabor3141/pi-durable-t3)
 
 These projects evolve quickly. Verify current APIs and capabilities when implementing each phase; this README captures our intentions and observed baseline.
+
+## Developing this build
+
+The `t3/` subtree retains upstream licensing and development instructions.
+Read `t3/AGENTS.md` before editing it. Run development commands from `t3/`
+with the Node and package-manager versions declared in its `package.json`.
+
+```sh
+cd t3
+vp i
+vp run dev --home-dir /absolute/path/to/isolated-t3-dev-data --no-seed
+```
+
+Keep development state separate from your installed T3 app. The first canvas
+preview saves diagrams locally and uses a reviewed JSON import for agent edits;
+it is not yet the automatic tool-driven canvas described in the roadmap.
+
+Because T3 is nested in this repository, configure `git config diff.relative true`
+before running `vp run check:changed HEAD` so changed-file checks resolve paths
+relative to `t3/`. The `t3-upstream` remote tracks the upstream source; `origin`
+is our private workbench repository.

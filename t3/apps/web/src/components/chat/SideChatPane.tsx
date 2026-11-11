@@ -11,7 +11,7 @@ import {
   type ScopedThreadRef,
   type ThreadId,
 } from "@t3tools/contracts";
-import { Trash2Icon, XIcon } from "lucide-react";
+import { ArrowUpLeftIcon, CheckIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { useComposerDraftStore } from "../../composerDraftStore";
@@ -56,6 +56,7 @@ export default function SideChatPane(props: {
   const confirmThreadDelete = useClientSettings((settings) => settings.confirmThreadDelete);
   const [bringingBack, setBringingBack] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [broughtBackRunId, setBroughtBackRunId] = useState<string | null>(null);
   const mergeRun = projection ? resolveLatestMergeBackRun(projection) : null;
   // A pending merge-back would fail the main thread's queued message, so the server refuses it.
   const bringBackBlockedReason = !canOperate
@@ -66,8 +67,11 @@ export default function SideChatPane(props: {
         ? "Available after a finished reply."
         : null;
 
+  const alreadyBroughtBack = mergeRun !== null && broughtBackRunId === mergeRun.id;
+
   const bringBack = async () => {
-    if (bringBackBlockedReason !== null || mergeRun === null || bringingBack) return;
+    if (bringBackBlockedReason !== null || mergeRun === null || bringingBack || alreadyBroughtBack)
+      return;
     setBringingBack(true);
     const result = await mergeBack({
       environmentId: parentRef.environmentId,
@@ -75,6 +79,7 @@ export default function SideChatPane(props: {
     });
     setBringingBack(false);
     if (result._tag === "Success") {
+      setBroughtBackRunId(mergeRun.id);
       toastManager.add({
         type: "success",
         title: "Brought back",
@@ -132,23 +137,6 @@ export default function SideChatPane(props: {
         <span className="min-w-0 flex-1 truncate text-xs font-medium">
           {shell?.title ?? "Side chat"}
         </span>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="xs"
-                aria-disabled={bringBackBlockedReason !== null || bringingBack || undefined}
-                onClick={() => void bringBack()}
-              >
-                Bring back
-              </Button>
-            }
-          />
-          <TooltipPopup side="bottom">
-            {bringBackBlockedReason ?? "Adds this side chat to the main thread's next message."}
-          </TooltipPopup>
-        </Tooltip>
         <Button
           variant="ghost"
           size="icon-xs"
@@ -161,6 +149,39 @@ export default function SideChatPane(props: {
         <Button variant="ghost" size="icon-xs" aria-label="Close side chat" onClick={props.onClose}>
           <XIcon />
         </Button>
+      </div>
+      <div className="workbench-enter flex shrink-0 items-center gap-3 border-b border-border bg-muted/40 px-3 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium">
+            {alreadyBroughtBack ? "Ready in the main chat" : "Bring this exploration back"}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground" role="status">
+            {alreadyBroughtBack
+              ? "Send your next message there to use this context."
+              : (bringBackBlockedReason ??
+                "Include this side chat with your next main-chat message.")}
+          </p>
+        </div>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-disabled={
+                  bringBackBlockedReason !== null || bringingBack || alreadyBroughtBack || undefined
+                }
+                onClick={() => void bringBack()}
+              >
+                {alreadyBroughtBack ? <CheckIcon /> : <ArrowUpLeftIcon />}
+                {bringingBack ? "Bringing back…" : alreadyBroughtBack ? "Added" : "Bring back"}
+              </Button>
+            }
+          />
+          <TooltipPopup side="bottom">
+            {bringBackBlockedReason ?? "Adds context without sending a message."}
+          </TooltipPopup>
+        </Tooltip>
       </div>
       {shell === null ? (
         snapshotLoaded ? (

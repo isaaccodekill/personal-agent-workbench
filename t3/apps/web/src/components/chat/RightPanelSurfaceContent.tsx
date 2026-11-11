@@ -28,6 +28,7 @@ import { ThreadPullRequestsPanel } from "../pullRequest/ThreadPullRequestsPanel"
 const PreviewPanel = lazy(() =>
   import("../preview/PreviewPanel").then((module) => ({ default: module.PreviewPanel })),
 );
+const DiagramCanvasPanel = lazy(() => import("./DiagramCanvasPanel"));
 const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
@@ -104,6 +105,16 @@ export function RightPanelSurfaceContent(props: {
           threadRef={threadRef}
           surface={surface}
         />
+      );
+    case "canvas":
+      return (
+        <Suspense fallback={null}>
+          <DiagramCanvasPanel
+            key={scopedThreadKey(threadRef)}
+            threadRef={threadRef}
+            composerTarget={props.composerDraftTarget}
+          />
+        </Suspense>
       );
     case "diff":
       return (

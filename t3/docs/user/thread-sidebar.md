@@ -337,3 +337,23 @@ A snoozed thread keeps working and stays hidden until its wake time, even while
 its agent wakes itself for background work. It comes back early for an approval,
 a new question, a failed run, or a message or answer you send. You can snooze an existing
 question and answer when the thread wakes; the question stays unanswered.
+
+## Diagram canvas (workbench preview)
+
+On web and desktop, open the right panel's **+ → Canvas**. Add nodes, drag them
+into place, and select a node to edit its label, notes, or connections. Arrow keys
+move a focused node. Select a connection to edit its label. Undo reverses edits
+made during the current session.
+
+Select an element and ask a question at the bottom of the canvas. The question
+and diagram context are added to your chat draft for review; nothing is sent
+automatically and existing draft text is preserved.
+
+**Draft with agent** prepares a request for a diagram. In this first preview,
+apply the agent's returned document through **Diagram JSON → Apply diagram**.
+Changes based on an older revision are rejected: copy the latest document and
+ask the agent to revise that version. Direct agent updates are not yet connected.
+
+Diagrams are saved per conversation on this device. They are not synchronized
+with other devices and are not included in server conversation backups. Native
+mobile does not yet offer this panel.

@@ -13,6 +13,7 @@ import type { ThreadPanelPresentation } from "./rightPanelLayout";
 import type { ChatFileAttachment } from "./types";
 
 const RIGHT_PANEL_KINDS = [
+  "canvas",
   "diff",
   "files",
   "file",
@@ -46,6 +47,7 @@ export type RightPanelSurface =
       activeTerminalId: string;
       splitDirection?: "horizontal" | "vertical";
     }
+  | { id: "canvas"; kind: "canvas" }
   | { id: "diff"; kind: "diff" }
   | {
       id: "files";
@@ -217,6 +219,8 @@ const singletonSurface = (
   kind: Exclude<RightPanelKind, "file" | "preview" | "terminal" | "pull-request" | "side-chat">,
 ): RightPanelSurface => {
   switch (kind) {
+    case "canvas":
+      return { id: "canvas", kind };
     case "diff":
       return { id: "diff", kind };
     case "files":
