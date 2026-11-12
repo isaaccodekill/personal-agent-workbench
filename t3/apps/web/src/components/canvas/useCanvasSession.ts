@@ -7,7 +7,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import { canvasEnvironment } from "../../state/canvas";
 import { useBoardStore, emptyBoard, type CanvasBoard } from "./board";
 import { canvasSyncError, useCanvasRemote } from "./remote";
-import { openCanvas, useCanvasWorkflow, type CanvasProposal } from "./workflow";
+import { useCanvasWorkflow, type CanvasProposal } from "./workflow";
 
 function decodeScene(source: string) {
   const scene = JSON.parse(source) as Pick<CanvasBoard, "elements" | "files" | "sources">;
@@ -129,13 +129,12 @@ export function useCanvasSession(threadRef: ScopedThreadRef) {
         });
       if (JSON.stringify(current) !== JSON.stringify(proposals)) {
         workflow.patch(key, { proposals });
-        if (proposals.length) openCanvas(threadRef);
       }
     } catch (error) {
       canvasSyncError(key, error instanceof Error ? error.message : "Could not load the canvas.");
     }
     restoring.current = false;
-  }, [key, result, threadRef]);
+  }, [key, result]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- persist editor snapshots to the server after local drawing/comment changes
   useEffect(() => {

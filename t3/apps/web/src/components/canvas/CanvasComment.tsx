@@ -47,6 +47,7 @@ export function CanvasComment({
 }) {
   const readCanvas = useAtomCommand(canvasEnvironment.read, { reportFailure: false });
   const saveCanvas = useAtomCommand(canvasEnvironment.save, { reportFailure: false });
+  const [showHistory, setShowHistory] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -125,8 +126,8 @@ export function CanvasComment({
   useEffect(() => {
     if (!pin.comments.length && !replies.length && !replyLength) return;
     const list = messageList.current;
-    if (list && followLatest.current) list.scrollTop = list.scrollHeight;
-  }, [pin.comments.length, replies.length, replyLength]);
+    if (list && followLatest.current) list.scrollTop = showHistory ? list.scrollHeight : 0;
+  }, [pin.comments.length, replies.length, replyLength, showHistory]);
   const send = () => {
     if (!text.trim() || sending.current || active) return;
     sending.current = true;
@@ -239,6 +240,28 @@ export function CanvasComment({
       });
   };
 
+  const messages = [
+    ...pin.comments.map((comment) => ({
+      ...comment,
+      role: comment.role ?? "user",
+      streaming: false,
+    })),
+    ...replies.flatMap(({ item }) =>
+      item.type === "assistant_message" &&
+      !hasPostedReply(DateTime.toEpochMillis(item.startedAt ?? item.updatedAt))
+        ? [
+            {
+              id: item.id,
+              text: item.text,
+              role: "agent",
+              streaming: item.streaming,
+              createdAt: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
+            },
+          ]
+        : [],
+    ),
+  ].sort((a, b) => a.createdAt - b.createdAt);
+
   return (
     <section
       className={styles["canvas-comment"]}
@@ -246,14 +269,14 @@ export function CanvasComment({
       data-side-chat-pane
     >
       <header>
-        <span>Discussion</span>
+        <span>{focus?.label ?? "Canvas discussion"}</span>
         <button aria-label="Close comment" onClick={onClose}>
           <XIcon size={16} />
         </button>
       </header>
       {focus && (
         <button className={styles["canvas-focus-chip"]} onClick={onFocus}>
-          Focus · {focus.label}
+          Center on {focus.label}
         </button>
       )}
       <div
@@ -272,65 +295,48 @@ export function CanvasComment({
             <small>Mention @agent to explain or improve this area.</small>
           </div>
         )}
-        {[
-          ...pin.comments.map((comment) => ({
-            ...comment,
-            role: comment.role ?? "user",
-            streaming: false,
-          })),
-          ...replies.flatMap(({ item }) =>
-            item.type === "assistant_message" &&
-            !hasPostedReply(DateTime.toEpochMillis(item.startedAt ?? item.updatedAt))
-              ? [
-                  {
-                    id: item.id,
-                    text: item.text,
-                    role: "agent",
-                    streaming: item.streaming,
-                    createdAt: DateTime.toEpochMillis(item.startedAt ?? item.updatedAt),
-                  },
-                ]
-              : [],
-          ),
-        ]
-          .sort((a, b) => a.createdAt - b.createdAt)
-          .map((message) => (
-            <div className={styles["canvas-comment-message"]} key={message.id}>
-              <span
-                className={`${styles["canvas-avatar"]} ${message.role === "agent" ? styles["canvas-avatar-agent"] : ""}`}
-              >
-                {message.role === "agent" ? <BotIcon size={16} /> : "You"}
-              </span>
-              <div>
-                <strong>{message.role === "agent" ? "Agent" : "You"}</strong>
-                {message.role === "agent" ? (
-                  <div className={styles["canvas-reply"]}>
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {message.text.replace(/```(?:mermaid|excalidraw)\s*\n[\s\S]*?```/g, "") ||
-                        "Proposed diagram"}
-                    </ReactMarkdown>
-                  </div>
-                ) : (
-                  <p>{message.text}</p>
-                )}
-                {message.role === "agent" &&
-                  !message.streaming &&
-                  diagramBlocks(message.text).map((block) => (
-                    <button
-                      className={styles["canvas-apply"]}
-                      key={block.source}
-                      onClick={() =>
-                        void onDiagram(block.format, block.source).catch((e: unknown) =>
-                          setError(e instanceof Error ? e.message : "Could not render diagram."),
-                        )
-                      }
-                    >
-                      Review diagram update
-                    </button>
-                  ))}
-              </div>
+        {messages.length > 2 && (
+          <button className={styles["canvas-history"]} onClick={() => setShowHistory(!showHistory)}>
+            {showHistory ? "Hide earlier replies" : `Show ${messages.length - 2} earlier replies`}
+          </button>
+        )}
+        {(showHistory ? messages : messages.slice(-2)).map((message) => (
+          <div className={styles["canvas-comment-message"]} key={message.id}>
+            <span
+              className={`${styles["canvas-avatar"]} ${message.role === "agent" ? styles["canvas-avatar-agent"] : ""}`}
+            >
+              {message.role === "agent" ? <BotIcon size={16} /> : "You"}
+            </span>
+            <div>
+              <strong>{message.role === "agent" ? "Agent" : "You"}</strong>
+              {message.role === "agent" ? (
+                <div className={styles["canvas-reply"]}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {message.text.replace(/```(?:mermaid|excalidraw)\s*\n[\s\S]*?```/g, "") ||
+                      "Proposed diagram"}
+                  </ReactMarkdown>
+                </div>
+              ) : (
+                <p>{message.text}</p>
+              )}
+              {message.role === "agent" &&
+                !message.streaming &&
+                diagramBlocks(message.text).map((block) => (
+                  <button
+                    className={styles["canvas-apply"]}
+                    key={block.source}
+                    onClick={() =>
+                      void onDiagram(block.format, block.source).catch((e: unknown) =>
+                        setError(e instanceof Error ? e.message : "Could not render diagram."),
+                      )
+                    }
+                  >
+                    Review diagram update
+                  </button>
+                ))}
             </div>
-          ))}
+          </div>
+        ))}
         {childRef && (
           <button
             className={styles["canvas-apply"]}
@@ -386,6 +392,7 @@ export function CanvasComment({
       >
         <textarea
           aria-label="Canvas comment"
+          rows={1}
           placeholder="@agent explain this area…"
           value={text}
           maxLength={12000}

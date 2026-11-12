@@ -341,23 +341,28 @@ question and answer when the thread wakes; the question stays unanswered.
 ## Diagram canvas (workbench preview)
 
 On web and desktop, choose **Illustrate** before sending a message to create a
-visual explanation beside your conversation, or open **+ → Canvas** to draw.
+visual explanation. Open its canvas card for an expanded workspace, then use
+**Back to conversation** to return. Split view is optional. Choose **Edit drawing**
+to reveal drawing controls.
 Pan with the hand tool or space-drag, zoom, draw, and edit shapes directly.
 Select shapes to attach their context to your next message; remove the selection
 chip to ask an unrelated question.
 
 Use the floating comment button, then click anywhere to pin a discussion.
 Mention **@agent** to explain or improve that area using the main conversation's
-provider and context. The highlighted target and **Focus** label show which part
-the agent will edit; choose Focus to center it. Replies appear inside the comment
+provider and context. The highlighted target and target label show which part
+the agent will edit; choose **Center on** to center it. Replies appear inside the comment
 bubble. Activity shows elapsed time, completed tool steps, approval needs, and
 connection problems. Use **Stop request** to interrupt a slow turn. Start the main
 conversation before using @agent. Open the full discussion for tool approvals,
 questions, or interruption controls.
 
-With a provider connected to T3's canvas tools, new diagrams appear automatically
-and revisions wait for **Apply** or **Dismiss**. Comment pins remain when a diagram
-is replaced. Mermaid chat diagrams also have **Open canvas**; the canvas **+**
+With a provider connected to T3's canvas tools, new diagrams are saved without moving you away
+from the conversation. Open the canvas card to view them; revisions wait for **Apply** or **Dismiss**. Comment pins remain when a diagram
+is replaced, and applying a revision preserves your viewpoint. Older replies
+in a comment can be expanded. **Restyle Mermaid diagrams** rebuilds diagrams from
+their saved sources with the neutral canvas style; manual edits to those generated
+shapes are replaced. Mermaid chat diagrams also have **Open canvas**; the canvas **+**
 button accepts Mermaid or Excalidraw source. Mermaid class and sequence diagrams
 are supported; some formats render as a single image. PlantUML is not supported.
 

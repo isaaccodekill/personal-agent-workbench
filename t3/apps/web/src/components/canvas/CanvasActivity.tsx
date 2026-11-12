@@ -41,9 +41,12 @@ export function CanvasActivity({
         )}
       </div>
       {completedTools > 0 && (
-        <small>
-          {completedTools} tool {completedTools === 1 ? "step" : "steps"} completed
-        </small>
+        <details>
+          <summary>Activity details</summary>
+          <small>
+            {completedTools} tool {completedTools === 1 ? "step" : "steps"} completed
+          </small>
+        </details>
       )}
       {quiet && (
         <p>

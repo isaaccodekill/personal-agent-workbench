@@ -1,3 +1,4 @@
+import { useRightPanelStore } from "../../rightPanelStore";
 import { resolveCanvasFocus, focusedMermaidSource, type CanvasFocus } from "../canvas/focus";
 import { useAtomValue } from "@effect/atom-react";
 import { canvasEnvironment } from "../../state/canvas";
@@ -21,7 +22,17 @@ import type { ExcalidrawImperativeAPI, BinaryFiles, AppState } from "@excalidraw
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { observeResize } from "../../lib/observeResize";
 import { useEffect, useRef, useState } from "react";
-import { MessageCircleIcon, PlusIcon, XIcon, BotIcon, ScanIcon } from "lucide-react";
+import {
+  MessageCircleIcon,
+  PlusIcon,
+  XIcon,
+  BotIcon,
+  ScanIcon,
+  PencilIcon,
+  ArrowLeftIcon,
+  Columns2Icon,
+  PaletteIcon,
+} from "lucide-react";
 import type { DraftId } from "../../composerDraftStore";
 import { randomUUID } from "../../lib/utils";
 import { useTheme } from "../../hooks/useTheme";
@@ -53,6 +64,7 @@ export default function DiagramCanvasPanel({
   const board = useBoardStore((s) => s.boards[key] ?? emptyBoard);
   const { resolvedTheme } = useTheme();
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  const [editing, setEditing] = useState(false);
   const [commentMode, setCommentMode] = useState(false);
   const [selectedPin, setSelectedPin] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -129,12 +141,12 @@ export default function DiagramCanvasPanel({
       elements,
       files: saved?.files ?? {},
       appState: {
-        viewBackgroundColor: resolvedTheme === "dark" ? "#212121" : "#f7f7f5",
+        viewBackgroundColor: "#f7f7f5",
         currentItemFontFamily: 2,
         currentItemRoughness: 0,
         ...canvasViews.get(key),
       },
-      scrollToContent: !canvasViews.has(key),
+      scrollToContent: !canvasViews.has(key) && !workflow?.revealId,
     };
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush pending scene persistence when the canvas unmounts
@@ -164,6 +176,44 @@ export default function DiagramCanvasPanel({
       }
     }, 400);
   };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- consume an explicit navigation request once the diagram is present in the external editor
+  useEffect(() => {
+    if (!api || !workflow?.revealId) return;
+    const target = board.elements.filter(
+      (e) => !e.isDeleted && e.customData?.canvasSourceId === workflow.revealId,
+    );
+    if (!target.length) return;
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        api.scrollToContent(target, { fitToContent: true, maxZoom: 1, viewportZoomFactor: 0.75 });
+        useCanvasWorkflow.getState().patch(key, { revealId: undefined });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [api, board.elements, key, workflow?.revealId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- set the light scene background; Excalidraw inverts scene colors itself in dark mode
+  useEffect(() => {
+    api?.updateScene({
+      appState: { viewBackgroundColor: "#f7f7f5" },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, [api]);
+  const previousSize = useRef<typeof size | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keep the scene point at the center stable when the external canvas viewport resizes
+  useEffect(() => {
+    if (!api) return;
+    const previous = previousSize.current;
+    previousSize.current = size;
+    if (!previous || workflow?.revealId) return;
+    const state = api.getAppState();
+    api.updateScene({
+      appState: {
+        scrollX: state.scrollX + (size.width - previous.width) / (2 * state.zoom.value),
+        scrollY: state.scrollY + (size.height - previous.height) / (2 * state.zoom.value),
+      },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  }, [api, size, workflow?.revealId]);
   const pin = board.pins.find((p) => p.id === selectedPin);
   const focused = pin ? resolveCanvasFocus(board, pin) : null;
   const focusedPreview =
@@ -172,19 +222,23 @@ export default function DiagramCanvasPanel({
       : null;
   const focusView = (target: CanvasFocus | null = focused) => {
     if (!api || !target) return;
+    const usableHeight = size.width < 640 ? size.height * 0.55 - 100 : size.height - 160;
     const zoom = Math.min(
-      1.5,
-      Math.max(0.25, (size.width > 700 ? size.width - 410 : size.width - 40) / (target.width + 80)),
-      (size.height - 160) / (target.height + 80),
+      1,
+      Math.max(0.25, (size.width > 700 ? size.width - 350 : size.width - 40) / (target.width + 80)),
+      usableHeight / (target.height + 80),
     );
     api.updateScene({
       appState: {
         zoom: { value: zoom as AppState["zoom"]["value"] },
         scrollX:
-          (size.width > 700 ? (size.width - 380) / 2 : size.width / 2) / zoom -
+          (size.width > 700 ? (size.width - 340) / 2 : size.width / 2) / zoom -
           target.x -
           target.width / 2,
-        scrollY: size.height / 2 / zoom - target.y - target.height / 2,
+        scrollY:
+          (size.width < 640 ? 60 + usableHeight / 2 : size.height / 2) / zoom -
+          target.y -
+          target.height / 2,
       },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
@@ -241,7 +295,8 @@ export default function DiagramCanvasPanel({
         elements: [...existing, ...shifted],
         captureUpdate: CaptureUpdateAction.IMMEDIATELY,
       });
-      api.scrollToContent(shifted, { fitToContent: true });
+      if (!targetId && !previous.some((e) => !e.isDeleted))
+        api.scrollToContent(shifted, { fitToContent: true });
       const saved = useBoardStore.getState().boards[key] ?? emptyBoard;
       const nextBoard = {
         ...saved,
@@ -265,8 +320,7 @@ export default function DiagramCanvasPanel({
         };
       });
       useBoardStore.getState().save(key, nextBoard);
-      const selected = nextBoard.pins.find((p) => p.id === selectedPin);
-      if (targetId && selected) focusView(resolveCanvasFocus(nextBoard, selected));
+
       setImportOpen(false);
       setNotice("");
     };
@@ -389,9 +443,14 @@ export default function DiagramCanvasPanel({
   const pinX = pin ? (pin.x + viewport.x) * viewport.zoom : 0;
   const pinY = pin ? (pin.y + viewport.y) * viewport.zoom : 0;
   return (
-    <div ref={host} className={styles["workbench-canvas"]} aria-label="Diagram canvas">
+    <div
+      ref={host}
+      className={styles["workbench-canvas"]}
+      data-editing={editing}
+      aria-label="Diagram canvas"
+    >
       <Excalidraw
-        viewModeEnabled={!canEdit}
+        viewModeEnabled={!canEdit || !editing}
         excalidrawAPI={setApi}
         initialData={initial}
         theme={resolvedTheme}
@@ -427,7 +486,26 @@ export default function DiagramCanvasPanel({
           },
         }}
       />
+      <div className={styles["canvas-navigation"]}>
+        <button onClick={() => useRightPanelStore.getState().close(threadRef)}>
+          <ArrowLeftIcon size={16} /> Back to conversation
+        </button>
+        <button
+          aria-label="Use split view"
+          onClick={() => useRightPanelStore.getState().setMaximized(threadRef, false)}
+        >
+          <Columns2Icon size={16} /> Split view
+        </button>
+      </div>
       <div className={styles["canvas-tools"]}>
+        <button
+          aria-label="Edit drawing"
+          aria-pressed={editing}
+          disabled={!canEdit}
+          onClick={() => setEditing(!editing)}
+        >
+          <PencilIcon size={18} />
+        </button>
         <button
           aria-label="Fit diagram to view"
           onClick={() => api?.scrollToContent(undefined, { fitToContent: true })}
@@ -463,6 +541,23 @@ export default function DiagramCanvasPanel({
           }
         >
           <BotIcon size={18} />
+        </button>
+        <button
+          aria-label="Restyle Mermaid diagrams"
+          disabled={!canEdit || rendering}
+          onClick={() => {
+            const restyle = async () => {
+              for (const source of board.sources) {
+                if (!source.source.trimStart().startsWith("{"))
+                  await renderDiagramOnCanvas("mermaid", source.source, source.id);
+              }
+            };
+            void restyle().catch((error: unknown) =>
+              setNotice(error instanceof Error ? error.message : "Could not restyle diagrams."),
+            );
+          }}
+        >
+          <PaletteIcon size={18} />
         </button>
       </div>
       {commentMode && (
@@ -516,11 +611,21 @@ export default function DiagramCanvasPanel({
         <div
           className={styles["canvas-comment-position"]}
           style={{
-            left: Math.max(12, Math.min(pinX + 40, size.width - 372)),
-            top: Math.max(12, Math.min(pinY - 20, size.height - 430)),
+            left:
+              size.width < 640
+                ? 12
+                : Math.max(
+                    12,
+                    Math.min(pinX + 340 > size.width ? pinX - 332 : pinX + 40, size.width - 332),
+                  ),
+            top:
+              size.width < 640 ? undefined : Math.max(54, Math.min(pinY - 20, size.height - 460)),
+            bottom: size.width < 640 ? 64 : undefined,
             maxHeight: Math.max(
               0,
-              size.height - Math.max(12, Math.min(pinY - 20, size.height - 430)) - 12,
+              size.width < 640
+                ? size.height * 0.45
+                : size.height - Math.max(54, Math.min(pinY - 20, size.height - 460)) - 64,
             ),
           }}
         >

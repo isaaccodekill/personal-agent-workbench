@@ -17,6 +17,7 @@ export interface CanvasProposal {
   baseRevision?: number | undefined;
 }
 interface CanvasTurn {
+  revealId?: string | undefined;
   illustrate: boolean;
   selection: string[];
   pending: boolean;
@@ -43,15 +44,17 @@ export const useCanvasWorkflow = create<{
       turns: { ...state.turns, [key]: { ...(state.turns[key] ?? emptyTurn), ...patch } },
     })),
 }));
-export function openCanvas(ref: ScopedThreadRef) {
+export function openCanvas(ref: ScopedThreadRef, diagramId?: string) {
+  if (diagramId) useCanvasWorkflow.getState().patch(scopedThreadKey(ref), { revealId: diagramId });
   useRightPanelStore.getState().open(ref, "canvas");
-  useRightPanelStore.getState().setMaximized(ref, false);
+  useRightPanelStore.getState().setMaximized(ref, true);
 }
 export function proposeDiagram(
   ref: ScopedThreadRef,
   format: CanvasProposal["format"],
   source: string,
   targetId?: string,
+  reveal = true,
 ) {
   const key = scopedThreadKey(ref);
   const board = useBoardStore.getState().boards[key] ?? emptyBoard;
@@ -79,7 +82,7 @@ export function proposeDiagram(
         ],
       });
   }
-  openCanvas(ref);
+  if (reveal) openCanvas(ref, existing?.id);
 }
 export function prepareCanvasTurn(ref: ScopedThreadRef, prompt: string) {
   const key = scopedThreadKey(ref);

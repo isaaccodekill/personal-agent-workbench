@@ -1,3 +1,5 @@
+import styles from "./canvas.module.css";
+import { ArrowUpRightIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { canvasEnvironment } from "../../state/canvas";
 import { useCanvasRemote } from "./remote";
@@ -10,9 +12,20 @@ export function CanvasComposerActions({ threadRef }: { threadRef: ScopedThreadRe
   const key = scopedThreadKey(threadRef);
   const canEdit = useAtomValue(canvasEnvironment.create.permissionAtom(threadRef.environmentId));
   const error = useCanvasRemote((s) => s.errors[key]);
+  const document = useCanvasRemote((s) => s.documents[key]);
+  const latest = document?.diagrams.at(-1);
   const turn = useCanvasWorkflow((s) => s.turns[key]);
   return (
     <div className="flex flex-wrap items-center gap-1 px-3 pt-2">
+      {(latest || !!turn?.proposals.length) && (
+        <button className={styles["canvas-card"]} onClick={() => openCanvas(threadRef, latest?.id)}>
+          <span>
+            <strong>{latest?.title ?? "Diagram ready"}</strong>
+            <small>{document?.updates.length ? "Changes ready to review" : "Open canvas"}</small>
+          </span>
+          <ArrowUpRightIcon size={16} />
+        </button>
+      )}
       {error && (
         <span role="alert" className="text-xs text-destructive">
           {error}

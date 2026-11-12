@@ -25,7 +25,7 @@ export function CanvasConversationBridge({ threadRef }: { threadRef: ScopedThrea
     for (const { item } of completed) {
       if (item.type !== "assistant_message") continue;
       for (const block of diagramBlocks(item.text))
-        proposeDiagram(threadRef, block.format, block.source, turn.targetId);
+        proposeDiagram(threadRef, block.format, block.source, turn.targetId, false);
     }
     if (completed.length)
       useCanvasWorkflow

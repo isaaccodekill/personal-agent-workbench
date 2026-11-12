@@ -82,7 +82,34 @@ export function parseExcalidraw(source: string) {
 
 export async function renderMermaid(source: string) {
   const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
-  const parsed = await parseMermaidToExcalidraw(source, { maxEdges: 400, maxTextSize: 50000 });
+  const config = {
+    theme: "base",
+    maxEdges: 400,
+    maxTextSize: 50000,
+    themeVariables: {
+      fontSize: "18px",
+      fontFamily: "Arial, sans-serif",
+      primaryColor: "#f0f0f0",
+      primaryTextColor: "#242424",
+      primaryBorderColor: "#939393",
+      secondaryColor: "#f7f7f7",
+      tertiaryColor: "#e8e8e8",
+      lineColor: "#737373",
+      textColor: "#242424",
+      mainBkg: "#f0f0f0",
+      nodeBorder: "#939393",
+      clusterBkg: "#f7f7f7",
+      clusterBorder: "#b0b0b0",
+      edgeLabelBackground: "#f7f7f7",
+    },
+  };
+  const parsed = await parseMermaidToExcalidraw(source, config);
+  parsed.elements = parsed.elements.map((element) => ({
+    ...element,
+    roughness: 0,
+    fontFamily: 2,
+    ...("label" in element && element.label ? { label: { ...element.label, fontFamily: 2 } } : {}),
+  }));
   if (/^\s*sequenceDiagram\b/m.test(source)) {
     // Sequence messages cross lifelines; binding to actor headers makes history snap them upward.
     parsed.elements = parsed.elements.map((element) =>
