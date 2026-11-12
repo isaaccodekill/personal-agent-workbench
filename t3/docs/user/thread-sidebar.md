@@ -340,25 +340,26 @@ question and answer when the thread wakes; the question stays unanswered.
 
 ## Diagram canvas (workbench preview)
 
-On web and desktop, open **+ → Canvas** for an infinite drawing surface. Pan with
-the hand tool or space-drag, zoom, draw, and edit shapes directly. The canvas
-opens large; restore the panel size to keep the main conversation beside it.
+On web and desktop, choose **Illustrate** before sending a message to create a
+visual explanation beside your conversation, or open **+ → Canvas** to draw.
+Pan with the hand tool or space-drag, zoom, draw, and edit shapes directly.
+Select shapes to attach their context to your next message; remove the selection
+chip to ask an unrelated question.
 
 Use the floating comment button, then click anywhere to pin a discussion.
-Comments stay with that canvas location as you pan and zoom. Mention **@agent**
-to send a question to a separate discussion using the main conversation's
+Mention **@agent** to explain or improve that area using the main conversation's
 provider and context. Replies appear inside the comment bubble. Start the main
 conversation before using @agent. Open the full discussion for tool approvals,
 questions, or interruption controls.
 
-Ask the agent for Mermaid (including UML class or sequence diagrams) or an
-Excalidraw scene. Use **Add diagram to canvas** on a comment reply, or the **+**
-button to choose diagrams from the main chat or paste diagram source. Diagrams
-are added alongside existing content; they do not replace it. Flowcharts become
-editable shapes; some Mermaid formats render as a single image. PlantUML source
-is not supported in this preview.
+With a provider connected to T3's canvas tools, new diagrams appear automatically
+and revisions wait for **Apply** or **Dismiss**. Comment pins remain when a diagram
+is replaced. Mermaid chat diagrams also have **Open canvas**; the canvas **+**
+button accepts Mermaid or Excalidraw source. Mermaid class and sequence diagrams
+are supported; some formats render as a single image. PlantUML is not supported.
 
-Boards and pin locations are saved on this device, separately from the server's
-agent discussions. They are not synchronized across devices. Export drawings
-from the canvas menu to keep a portable copy; Excalidraw exports do not include
-comment pins. Native mobile does not yet have the canvas interface.
+Drawings, diagram sources, and comment pins are saved with the conversation on
+the server. Reopen Canvas to return to them. Conflicting saves are reported
+instead of silently overwriting newer work. Export drawings from the canvas
+menu to keep a portable copy; Excalidraw exports do not include comment pins.
+Native mobile does not yet have the canvas interface.

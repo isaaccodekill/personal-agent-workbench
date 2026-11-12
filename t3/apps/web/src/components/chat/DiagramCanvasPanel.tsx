@@ -1,3 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
+import { canvasEnvironment } from "../../state/canvas";
+import { useAtomCommand } from "../../state/use-atom-command";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { useCanvasRemote } from "../canvas/remote";
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { proposeDiagram, useCanvasWorkflow } from "../canvas/workflow";
+import { RenderErrorBoundary } from "../RenderErrorBoundary";
+import { MermaidDiagram } from "./MermaidDiagram";
+import { Suspense } from "react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import {
@@ -32,6 +42,13 @@ export default function DiagramCanvasPanel({
   composerTarget: ScopedThreadRef | DraftId;
 }) {
   const key = scopedThreadKey(threadRef);
+  const canEdit = useAtomValue(canvasEnvironment.save.permissionAtom(threadRef.environmentId));
+  const createDiagram = useAtomCommand(canvasEnvironment.create, { reportFailure: false });
+  const decideUpdate = useAtomCommand(canvasEnvironment.decide, { reportFailure: false });
+  const proposeUpdate = useAtomCommand(canvasEnvironment.propose, { reportFailure: false });
+  const remoteSceneVersion = useCanvasRemote((s) => s.sceneVersions[key] ?? 0);
+  const workflow = useCanvasWorkflow((s) => s.turns[key]);
+  const proposal = workflow?.proposals[0];
   const board = useBoardStore((s) => s.boards[key] ?? emptyBoard);
   const { resolvedTheme } = useTheme();
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
@@ -61,6 +78,7 @@ export default function DiagramCanvasPanel({
     null,
   );
   const sceneVersion = useRef(-1);
+  const lastSelection = useRef("");
   const items = useThreadVisibleTurnItems(threadRef);
   const suggestions = items
     .flatMap(({ item }) =>
@@ -145,7 +163,12 @@ export default function DiagramCanvasPanel({
       }
     }, 400);
   };
-  const addDiagram = async (kind: "mermaid" | "excalidraw", value: string) => {
+  const renderDiagramOnCanvas = async (
+    kind: "mermaid" | "excalidraw",
+    value: string,
+    targetId?: string,
+    sourceIdOverride?: string,
+  ) => {
     if (!api) throw new Error("Canvas is still loading.");
     if (value.length > 500000) throw new Error("Diagram is too large.");
     setRendering(true);
@@ -162,13 +185,29 @@ export default function DiagramCanvasPanel({
         files = parsed.files;
       }
       if (!elements.length) throw new Error("This diagram contains no elements.");
-      const existing = api.getSceneElements();
-      const right = existing.length ? Math.max(...existing.map((e) => e.x + e.width)) + 100 : 0;
+      const previous = api.getSceneElements();
+      const replaced = targetId
+        ? previous.filter((e) => e.customData?.canvasSourceId === targetId)
+        : [];
+      if (targetId && !replaced.length)
+        throw new Error(
+          "The original diagram was removed. Dismiss this update and request a new diagram.",
+        );
+      const existing = previous.filter((e) => !replaced.includes(e));
+      const right = replaced.length
+        ? Math.min(...replaced.map((e) => e.x))
+        : existing.length
+          ? Math.max(...existing.map((e) => e.x + e.width)) + 100
+          : 0;
       const left = Math.min(...elements.map((e) => e.x));
-      const sourceId = randomUUID();
+      const sourceId = sourceIdOverride ?? targetId ?? randomUUID();
+      const topOffset = replaced.length
+        ? Math.min(...replaced.map((e) => e.y)) - Math.min(...elements.map((e) => e.y))
+        : 0;
       const shifted = elements.map((e) => ({
         ...e,
         x: e.x - left + right,
+        y: e.y + topOffset,
         customData: { ...e.customData, canvasSourceId: sourceId },
       }));
       api.addFiles(Object.values(files));
@@ -181,13 +220,113 @@ export default function DiagramCanvasPanel({
       useBoardStore.getState().save(key, {
         elements: [...existing, ...shifted],
         files: { ...api.getFiles(), ...files },
-        sources: [...saved.sources, { id: sourceId, source: value }].slice(-20),
+        sources: [
+          ...saved.sources.filter((s) => s.id !== sourceId),
+          { id: sourceId, source: value },
+        ],
       });
       setImportOpen(false);
       setNotice("");
     };
     return renderDiagram().finally(() => setRendering(false));
   };
+  const addDiagram = async (kind: "mermaid" | "excalidraw", value: string) => {
+    const id = randomUUID();
+    if (kind === "mermaid") await renderMermaid(value);
+    else parseExcalidraw(value);
+    const response = await createDiagram({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, id, title: "Diagram", format: kind, source: value },
+    });
+    if (response._tag === "Failure") throw squashAtomCommandFailure(response);
+    setImportOpen(false);
+  };
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore snapshots delivered by the server into the external Excalidraw editor
+  useEffect(() => {
+    if (!api || !remoteSceneVersion) return;
+    const saved = useBoardStore.getState().boards[key];
+    if (!saved) return;
+    api.addFiles(Object.values(saved.files));
+    api.updateScene({ elements: saved.elements, captureUpdate: CaptureUpdateAction.NEVER });
+  }, [api, key, remoteSceneVersion]);
+  const dismissProposal = (accepted = false) => {
+    if (proposal?.serverProposalId && !accepted)
+      void decideUpdate({
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId, id: proposal.serverProposalId, apply: false },
+      }).then((result) => {
+        if (result._tag === "Failure") setNotice(String(squashAtomCommandFailure(result)));
+      });
+    const current = useCanvasWorkflow.getState().turns[key];
+    useCanvasWorkflow
+      .getState()
+      .patch(key, { proposals: current?.proposals.filter((p) => p.id !== proposal?.id) ?? [] });
+  };
+  const applyProposal = useStableCallback(async () => {
+    if (!proposal || rendering) return;
+    const apply = async () => {
+      if (proposal.serverDiagramId) {
+        await renderDiagramOnCanvas(
+          proposal.format,
+          proposal.source,
+          proposal.targetId,
+          proposal.serverDiagramId,
+        );
+      } else if (proposal.serverProposalId) {
+        if (proposal.format === "mermaid") await renderMermaid(proposal.source);
+        else parseExcalidraw(proposal.source);
+        const response = await decideUpdate({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId, id: proposal.serverProposalId, apply: true },
+        });
+        if (response._tag === "Failure") throw squashAtomCommandFailure(response);
+      } else if (proposal.targetId) {
+        if (proposal.format === "mermaid") await renderMermaid(proposal.source);
+        else parseExcalidraw(proposal.source);
+        const diagram = useCanvasRemote
+          .getState()
+          .documents[key]?.diagrams.find((d) => d.id === proposal.targetId);
+        if (!diagram)
+          throw new Error(
+            "This older diagram is not shared yet. Reimport it before requesting an update.",
+          );
+        const proposed = await proposeUpdate({
+          environmentId: threadRef.environmentId,
+          input: {
+            threadId: threadRef.threadId,
+            id: proposal.id,
+            diagramId: diagram.id,
+            baseRevision: proposal.baseRevision ?? diagram.revision,
+            format: proposal.format,
+            source: proposal.source,
+          },
+        });
+        if (proposed._tag === "Failure") throw squashAtomCommandFailure(proposed);
+        const accepted = await decideUpdate({
+          environmentId: threadRef.environmentId,
+          input: { threadId: threadRef.threadId, id: proposal.id, apply: true },
+        });
+        if (accepted._tag === "Failure") throw squashAtomCommandFailure(accepted);
+      } else await addDiagram(proposal.format, proposal.source);
+      dismissProposal(true);
+    };
+    await apply().catch((error: unknown) =>
+      setNotice(error instanceof Error ? error.message : "Could not render diagram."),
+    );
+  });
+  const attempted = useRef(new Set<string>());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- apply new diagram requests delivered by conversation events once the external editor is ready
+  useEffect(() => {
+    if (
+      !api ||
+      !proposal ||
+      (proposal.targetId && !proposal.serverDiagramId) ||
+      attempted.current.has(proposal.id)
+    )
+      return;
+    attempted.current.add(proposal.id);
+    void applyProposal();
+  }, [api, proposal, applyProposal]);
   const pin = board.pins.find((p) => p.id === selectedPin);
   const openPin = (x: number, y: number) => {
     const created: CanvasPin = { id: randomUUID(), x, y, comments: [] };
@@ -204,12 +343,20 @@ export default function DiagramCanvasPanel({
   return (
     <div ref={host} className={styles["workbench-canvas"]} aria-label="Diagram canvas">
       <Excalidraw
+        viewModeEnabled={!canEdit}
         excalidrawAPI={setApi}
         initialData={initial}
         theme={resolvedTheme}
         name="Workbench canvas"
         onChange={(elements, state, files) => {
           persistScene(elements, files);
+          const selection = Object.keys(state.selectedElementIds).filter(
+            (id) => state.selectedElementIds[id],
+          );
+          if (selection.join(",") !== lastSelection.current) {
+            lastSelection.current = selection.join(",");
+            useCanvasWorkflow.getState().patch(key, { selection });
+          }
           canvasViews.set(key, {
             scrollX: state.scrollX,
             scrollY: state.scrollY,
@@ -239,10 +386,15 @@ export default function DiagramCanvasPanel({
         >
           <ScanIcon size={18} />
         </button>
-        <button aria-label="Add a diagram" onClick={() => setImportOpen(!importOpen)}>
+        <button
+          disabled={!canEdit}
+          aria-label="Add a diagram"
+          onClick={() => setImportOpen(!importOpen)}
+        >
           <PlusIcon size={18} />
         </button>
         <button
+          disabled={!canEdit}
           aria-label="Comment anywhere"
           aria-pressed={commentMode}
           onClick={() => {
@@ -253,6 +405,7 @@ export default function DiagramCanvasPanel({
           <MessageCircleIcon size={18} />
         </button>
         <button
+          disabled={!canEdit}
           aria-label="Ask agent about the canvas"
           onClick={() =>
             openPin(
@@ -315,7 +468,21 @@ export default function DiagramCanvasPanel({
             pin={pin}
             parentRef={threadRef}
             onClose={() => setSelectedPin(null)}
-            onDiagram={addDiagram}
+            onDiagram={async (kind, value) => {
+              const closest = [...board.elements]
+                .filter((e) => !e.isDeleted && e.customData?.canvasSourceId)
+                .sort(
+                  (a, b) =>
+                    Math.hypot(a.x - pin.x, a.y - pin.y) - Math.hypot(b.x - pin.x, b.y - pin.y),
+                )[0];
+              proposeDiagram(
+                threadRef,
+                kind,
+                value,
+                closest?.customData?.canvasSourceId as string | undefined,
+              );
+              setSelectedPin(null);
+            }}
           />
         </div>
       )}
@@ -332,7 +499,7 @@ export default function DiagramCanvasPanel({
               {suggestions.map((s, i) => (
                 <button
                   key={s.source}
-                  disabled={rendering}
+                  disabled={!canEdit || rendering}
                   onClick={() =>
                     void addDiagram(s.format, s.source).catch((e: unknown) =>
                       setNotice(e instanceof Error ? e.message : "Could not render diagram."),
@@ -361,7 +528,7 @@ export default function DiagramCanvasPanel({
           />
           <button
             className={styles["canvas-apply"]}
-            disabled={rendering || !source.trim()}
+            disabled={!canEdit || rendering || !source.trim()}
             onClick={() =>
               void addDiagram(format, source).catch((e: unknown) =>
                 setNotice(e instanceof Error ? e.message : "Could not render diagram."),
@@ -372,9 +539,54 @@ export default function DiagramCanvasPanel({
           </button>
         </section>
       )}
+      {proposal?.targetId && !proposal.serverDiagramId && (
+        <section className={styles["canvas-import"]} aria-label="Review diagram update">
+          <header>
+            <strong>Proposed diagram update</strong>
+            <button aria-label="Dismiss diagram update" onClick={() => dismissProposal()}>
+              <XIcon size={18} />
+            </button>
+          </header>
+          <p>
+            Review this revision. Your comment pins stay on the board. You can undo an applied
+            change.
+          </p>
+          <div className={styles["canvas-proposal-preview"]}>
+            {proposal.format === "mermaid" ? (
+              <RenderErrorBoundary
+                resetKeys={[proposal.source]}
+                fallback={
+                  <p>This diagram could not be previewed. Ask the agent to correct its source.</p>
+                }
+              >
+                <Suspense fallback={<p>Rendering preview…</p>}>
+                  <MermaidDiagram source={proposal.source} onExpand={() => {}} />
+                </Suspense>
+              </RenderErrorBoundary>
+            ) : (
+              <pre>{proposal.source}</pre>
+            )}
+          </div>
+          <button
+            className={styles["canvas-apply"]}
+            disabled={!canEdit || rendering}
+            onClick={() => void applyProposal()}
+          >
+            Apply update
+          </button>
+          <button
+            className={styles["canvas-apply"]}
+            disabled={!canEdit || rendering}
+            onClick={() => dismissProposal()}
+          >
+            Dismiss
+          </button>
+        </section>
+      )}
       {notice && (
         <div className={styles["canvas-notice"]} role="alert">
           {notice}
+          {proposal && <button onClick={() => void applyProposal()}>Retry diagram</button>}
           <button aria-label="Dismiss canvas notice" onClick={() => setNotice("")}>
             <XIcon size={14} />
           </button>

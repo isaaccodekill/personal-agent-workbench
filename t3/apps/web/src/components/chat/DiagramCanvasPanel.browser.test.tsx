@@ -1,11 +1,23 @@
 import "../../index.css";
-import { expect, it } from "vite-plus/test";
+import { Atom } from "effect/reactivity";
+import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { render } from "../../../test/render";
 import { useBoardStore } from "../canvas/board";
 import DiagramCanvasPanel from "./DiagramCanvasPanel";
+
+vi.mock(import("../../state/canvas"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    canvasEnvironment: {
+      ...actual.canvasEnvironment,
+      save: { ...actual.canvasEnvironment.save, permissionAtom: () => Atom.make(true) },
+    },
+  };
+});
 
 it("keeps a comment attached to its pin across reopening and reload", async () => {
   const ref = scopeThreadRef(EnvironmentId.make("canvas-test"), ThreadId.make("canvas-thread"));

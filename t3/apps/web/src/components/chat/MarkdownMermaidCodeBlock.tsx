@@ -14,6 +14,7 @@ export function MarkdownMermaidCodeBlock({
   theme,
   isStreaming,
   onExpand,
+  onOpenCanvas,
   children,
 }: {
   code: string;
@@ -21,6 +22,7 @@ export function MarkdownMermaidCodeBlock({
   theme: "light" | "dark";
   isStreaming: boolean;
   onExpand: (imageUrl: string) => void;
+  onOpenCanvas?: (() => void) | undefined;
   children: ReactNode;
 }) {
   const [showCode, setShowCode] = useState(false);
@@ -40,22 +42,29 @@ export function MarkdownMermaidCodeBlock({
       diagram={showDiagram}
       viewToggle={
         isStreaming ? null : (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost-muted"
-                  size="icon-xs"
-                  onClick={() => setShowCode((value) => !value)}
-                  aria-label={toggleLabel}
-                />
-              }
-            >
-              {showCode ? <WorkflowIcon className="size-3" /> : <CodeIcon className="size-3" />}
-            </TooltipTrigger>
-            <TooltipPopup side="top">{toggleLabel}</TooltipPopup>
-          </Tooltip>
+          <>
+            {onOpenCanvas && (
+              <Button type="button" variant="ghost-muted" size="xs" onClick={onOpenCanvas}>
+                Open canvas
+              </Button>
+            )}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost-muted"
+                    size="icon-xs"
+                    onClick={() => setShowCode((value) => !value)}
+                    aria-label={toggleLabel}
+                  />
+                }
+              >
+                {showCode ? <WorkflowIcon className="size-3" /> : <CodeIcon className="size-3" />}
+              </TooltipTrigger>
+              <TooltipPopup side="top">{toggleLabel}</TooltipPopup>
+            </Tooltip>
+          </>
         )
       }
     >

@@ -69,6 +69,41 @@ const setup = Effect.gen(function* () {
 });
 
 describe("command permissions", () => {
+  it.effect("requires destination canvas grants for reads and mutations", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const registry = yield* setup;
+        for (const method of [
+          WS_METHODS.canvasRead,
+          WS_METHODS.canvasSubscribe,
+          WS_METHODS.canvasCreate,
+          WS_METHODS.canvasPropose,
+          WS_METHODS.canvasDecide,
+          WS_METHODS.canvasSave,
+        ]) {
+          const permission = createCommandPermissions(runtime, method);
+          const scope =
+            method === WS_METHODS.canvasRead || method === WS_METHODS.canvasSubscribe
+              ? AuthOrchestrationReadScope
+              : AuthOrchestrationOperateScope;
+          registry.set(sessions(env), AsyncResult.success(grant(false)));
+          expect((yield* permission.authorize(registry, env).pipe(Effect.flip))._tag).toBe(
+            "EnvironmentAuthorizationError",
+          );
+          registry.set(
+            sessions(env),
+            AsyncResult.success({ ...grant(false), scopes: [scope], permissions: [scope] }),
+          );
+          yield* permission.authorize(registry, env);
+          registry.set(sessions(other), AsyncResult.success(grant(false)));
+          expect((yield* permission.authorize(registry, other).pipe(Effect.flip))._tag).toBe(
+            "EnvironmentAuthorizationError",
+          );
+        }
+      }),
+    ),
+  );
+
   it.effect("requires the destination read grant to refresh providers", () =>
     Effect.scoped(
       Effect.gen(function* () {

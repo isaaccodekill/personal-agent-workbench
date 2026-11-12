@@ -1,3 +1,4 @@
+import { prepareCanvasTurn } from "../canvas/workflow";
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -719,7 +720,7 @@ export function useComposerSend(input: ComposerSendInput) {
     }
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
-      prompt: promptForSend,
+      prompt: prepareCanvasTurn(scopeThreadRef(environmentId, threadIdForSend), promptForSend),
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,

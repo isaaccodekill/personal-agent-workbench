@@ -9,8 +9,14 @@ export interface CanvasPin {
   id: string;
   x: number;
   y: number;
-  threadId?: ThreadId;
-  comments: { id: string; text: string; agent: boolean; createdAt: number }[];
+  threadId?: ThreadId | undefined;
+  comments: {
+    id: string;
+    text: string;
+    agent: boolean;
+    createdAt: number;
+    role?: "user" | "agent" | undefined;
+  }[];
 }
 export interface CanvasBoard {
   elements: readonly ExcalidrawElement[];

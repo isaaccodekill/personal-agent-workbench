@@ -1,3 +1,4 @@
+import * as CanvasService from "./canvas/CanvasService.ts";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -1403,6 +1404,7 @@ export const layerWsRpc = (
 ) =>
   Layer.effectContext(
     Effect.gen(function* () {
+      const canvas = yield* CanvasService.CanvasService;
       const currentSessionId = currentSession.sessionId;
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -2927,6 +2929,12 @@ export const layerWsRpc = (
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
+        [WS_METHODS.canvasRead]: (input) => canvas.read(input.threadId),
+        [WS_METHODS.canvasCreate]: (input) => canvas.create(input),
+        [WS_METHODS.canvasPropose]: (input) => canvas.propose(input),
+        [WS_METHODS.canvasDecide]: (input) => canvas.decide(input),
+        [WS_METHODS.canvasSave]: (input) => canvas.save(input),
+        [WS_METHODS.canvasSubscribe]: (input) => canvas.subscribe(input.threadId),
         [WS_METHODS.projectsCreateNew]: (input) =>
           managedFolders
             .createNamedProject(input)

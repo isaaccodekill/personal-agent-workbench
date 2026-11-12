@@ -1,3 +1,4 @@
+import { CanvasConversationBridge } from "./canvas/CanvasConversationBridge";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -3561,6 +3562,12 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
+                            {activeThreadRef && (
+                              <CanvasConversationBridge
+                                key={scopedThreadKey(activeThreadRef)}
+                                threadRef={activeThreadRef}
+                              />
+                            )}
                             {!composerMounted ? null : (
                               <ChatComposer
                                 canOperateThread={canOperateThread}
@@ -3973,7 +3980,7 @@ export default function ChatView(props: ChatViewProps) {
             activeThreadRef
               ? () => {
                   useRightPanelStore.getState().open(activeThreadRef, "canvas");
-                  useRightPanelStore.getState().setMaximized(activeThreadRef, true);
+                  useRightPanelStore.getState().setMaximized(activeThreadRef, false);
                 }
               : undefined
           }

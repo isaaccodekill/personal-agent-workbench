@@ -17,6 +17,12 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.canvasRead]: AuthOrchestrationReadScope,
+  [WS_METHODS.canvasCreate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasPropose]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasDecide]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasSave]: AuthOrchestrationOperateScope,
+  [WS_METHODS.canvasSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.providerAuthRemoveMethod]: AuthProvidersManageScope,
   [WS_METHODS.previewClose]: AuthPreviewOperateScope,
   // Stopping a server signals its processes, as closing a terminal does.

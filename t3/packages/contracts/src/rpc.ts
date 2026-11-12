@@ -1,4 +1,13 @@
 import {
+  CanvasThreadInput,
+  CanvasCreateInput,
+  CanvasProposeInput,
+  CanvasDecisionInput,
+  CanvasSaveInput,
+  CanvasDocument,
+  CanvasError,
+} from "./canvas.ts";
+import {
   OrchestrationV2SearchThreadError,
   OrchestrationV2SearchThreadInput,
   OrchestrationV2SearchThreadResult,
@@ -413,6 +422,12 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  canvasRead: "canvas.read",
+  canvasCreate: "canvas.create",
+  canvasPropose: "canvas.propose",
+  canvasDecide: "canvas.decide",
+  canvasSave: "canvas.save",
+  canvasSubscribe: "canvas.subscribe",
   projectsListEntries: "projects.listEntries",
   projectsListIgnoredFiles: "projects.listIgnoredFiles",
   projectsReadFile: "projects.readFile",
@@ -2064,7 +2079,46 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsCanvasReadRpc = Rpc.make(WS_METHODS.canvasRead, {
+  payload: CanvasThreadInput,
+  success: CanvasDocument,
+  error: Schema.Union([CanvasError, EnvironmentAuthorizationError]),
+});
+const WsCanvasCreateRpc = Rpc.make(WS_METHODS.canvasCreate, {
+  payload: CanvasCreateInput,
+  success: CanvasDocument,
+  error: Schema.Union([CanvasError, EnvironmentAuthorizationError]),
+});
+const WsCanvasProposeRpc = Rpc.make(WS_METHODS.canvasPropose, {
+  payload: CanvasProposeInput,
+  success: CanvasDocument,
+  error: Schema.Union([CanvasError, EnvironmentAuthorizationError]),
+});
+const WsCanvasDecideRpc = Rpc.make(WS_METHODS.canvasDecide, {
+  payload: CanvasDecisionInput,
+  success: CanvasDocument,
+  error: Schema.Union([CanvasError, EnvironmentAuthorizationError]),
+});
+const WsCanvasSaveRpc = Rpc.make(WS_METHODS.canvasSave, {
+  payload: CanvasSaveInput,
+  success: CanvasDocument,
+  error: Schema.Union([CanvasError, EnvironmentAuthorizationError]),
+});
+const WsCanvasSubscribeRpc = Rpc.make(WS_METHODS.canvasSubscribe, {
+  payload: CanvasThreadInput,
+  success: CanvasDocument,
+  error: Schema.Union([CanvasError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 export const WsRpcGroup = RpcGroup.make(
+  WsCanvasReadRpc,
+  WsCanvasCreateRpc,
+  WsCanvasProposeRpc,
+  WsCanvasDecideRpc,
+  WsCanvasSaveRpc,
+  WsCanvasSubscribeRpc,
+
   WsGuestShareCreateRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,

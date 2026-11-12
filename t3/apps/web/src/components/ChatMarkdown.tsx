@@ -1,3 +1,4 @@
+import { proposeDiagram } from "./canvas/workflow";
 import { clientHostEnvironmentAtom } from "../state/clientHostEnvironment";
 import { buildFileLinkParentSuffixByPath, fileLinkLabel } from "@t3tools/shared/fileLinks";
 import {
@@ -1585,6 +1586,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
   },
   pre: function MarkdownPre({ node, children, ...props }) {
     const {
+      threadRef,
       resolvedTheme,
       diffThemeName,
       expandMedia,
@@ -1635,6 +1637,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
       return (
         <MarkdownMermaidCodeBlock
           code={codeBlock.code}
+          onOpenCanvas={
+            threadRef ? () => proposeDiagram(threadRef, "mermaid", codeBlock.code) : undefined
+          }
           fenceTitle={fenceTitle}
           theme={resolvedTheme}
           isStreaming={isStreaming && !isClosedCodeFence(node, text, codeBlock.code)}

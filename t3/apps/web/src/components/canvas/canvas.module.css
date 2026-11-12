@@ -346,3 +346,9 @@
     bottom: 126px;
   }
 }
+
+.canvas-proposal-preview {
+  padding: 12px;
+  max-height: 320px;
+  overflow: auto;
+}

@@ -4,7 +4,7 @@ A personal, extensible desktop agent application built around a customized T3 Co
 
 The ambition is to own the whole experience: how the agent reasons and works, which models it uses, how tools and skills behave, how results are visualized, and how the system improves over time. The eventual deliverable is our own macOS application distributed as a DMG.
 
-**Status:** initial implementation. T3 source lives in `t3/`, imported from upstream as a Git subtree. The first workbench changes cover typography, a charcoal dark palette, panel motion, side-chat handoff feedback, and a local diagram canvas. Direct OMP canvas tools, a scheduler, and a durability service are not implemented. Project name is a working title.
+**Status:** initial implementation. T3 source lives in `t3/`, imported from upstream as a Git subtree. The first workbench changes cover typography, a charcoal dark palette, panel motion, side-chat handoff feedback, and a conversation canvas connected to OMP through MCP over ACP. Canvas documents, proposed revisions, and pinned replies are persisted by T3. A scheduler and durable agent execution service are not implemented. Project name is a working title.
 
 ## The grand idea
 
@@ -72,15 +72,17 @@ This baseline is sufficient to proceed. Deeper recovery work can come later.
 
 The diagram must be stored as structured objects with stable IDs, connections, and revisions. Selection messages should include the selected IDs, relevant context, and the revision the user was looking at. A screenshot alone is insufficient for reliable object-level editing.
 
-### Proposed implementation
+### Current integration
 
 - A canvas panel in the T3 fork.
 - A persisted canvas document associated with a conversation or project.
-- OMP extension tools for reading and updating that document.
+- T3 MCP tools exposed to OMP through `omp acp`: `canvas_read`, `canvas_create`, `canvas_propose_update`, and `canvas_reply`.
 - Selection-to-chat attachments for questions and requested changes.
 - Validation of updates against the expected document revision, plus undo.
 
-Names such as `canvas_read` and `canvas_update` are proposed custom tools, not existing OMP built-ins. Our documentation search found no official OMP tool providing this complete canvas experience.
+These are custom T3 tools, not OMP built-ins. In T3 Settings → Providers, add a Local ACP command with executable `omp` and argument `acp`, then use that provider in the conversation. OMP handles its own model authentication. Choose Illustrate before sending a request; existing diagrams are revised through Apply/Dismiss. Select shapes to attach their context to a main-chat message, or mention `@agent` in a pinned comment.
+
+Canvas persistence survives reopening the client and restarting its server. It does not keep the agent running while the host sleeps. Diagram IDs and source revisions are stable; generated shape IDs may change on replacement, and manual drawing edits are included in selection context rather than rewritten into Mermaid source. Native mobile canvas and PlantUML are not implemented.
 
 **First scope:** editable diagrams, selection-to-chat, targeted edits, persistence, and undo. Interactive charts and executable simulations can follow; they require additional rendering and execution decisions.
 

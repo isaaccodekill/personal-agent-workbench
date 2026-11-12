@@ -1197,18 +1197,25 @@ const UserMessageBody = memo(function UserMessageBody(props: {
   if (props.text.length === 0) {
     return null;
   }
+  const canvasStart = props.text.lastIndexOf("\n\n<canvas-request>\n");
+  const hasCanvasContext = canvasStart >= 0 && props.text.endsWith("\n</canvas-request>");
   return (
-    <ChatMarkdown
-      text={props.text}
-      cwd={props.markdownCwd}
-      threadRef={ctx.threadRef ?? undefined}
-      skills={props.skills}
-      className="text-foreground user-message-markdown"
-      lineBreaks
-      parseRawHtml={false}
-      extraRemarkPlugins={USER_MESSAGE_REMARK_PLUGINS}
-      renderContextReference={props.renderContextReference}
-      headingLevelOffset={MESSAGE_HEADING_LEVEL}
-    />
+    <>
+      {hasCanvasContext && (
+        <span className="text-xs text-muted-foreground">Canvas context attached</span>
+      )}
+      <ChatMarkdown
+        text={hasCanvasContext ? props.text.slice(0, canvasStart) : props.text}
+        cwd={props.markdownCwd}
+        threadRef={ctx.threadRef ?? undefined}
+        skills={props.skills}
+        className="text-foreground user-message-markdown"
+        lineBreaks
+        parseRawHtml={false}
+        extraRemarkPlugins={USER_MESSAGE_REMARK_PLUGINS}
+        renderContextReference={props.renderContextReference}
+        headingLevelOffset={MESSAGE_HEADING_LEVEL}
+      />
+    </>
   );
 });
