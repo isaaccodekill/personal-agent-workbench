@@ -141,3 +141,19 @@ for those actions.
   keeping the registry-declared arguments and environment.
 - **Authentication method** picks a specific method when the agent advertises more than one.
 - **Custom models** adds model IDs the agent does not report.
+
+## Shadow reviews with OMP
+
+OMP chats have a Shadow control in the main conversation. Enable it to review completed work, or choose **Review now** for a manual review. Findings stay in the conversation; **Ask agent to fix** sends a finding to the main agent for verification and correction. **Discuss** attaches the finding to your draft so you can add a question before sending, and **Dismiss** hides a finding until restored.
+
+Shadow uses a separate OMP run with your existing sign-in. It starts with your original request, recent corrections, the main agent’s latest report, and a bounded snapshot of Git changes, including untracked files. It can selectively read and search repository files and an archive of the visible conversation. It cannot edit files or execute commands. The main agent’s report is treated as an unverified claim; private reasoning and tool traces are not included. Changes are measured against the commit present when Shadow is first enabled or run. In a shared checkout, the snapshot can include changes from other chats. Large changes have partial coverage; this is not a complete security audit.
+
+**Settings → Threads → Shadow agent** sets the review model, editable Markdown review skill, and per-chat spending allowance for the environment. Reviews reserve up to $0.25, stop after two minutes, and show reported token usage and cost. Already-running requests can exceed their allowance, and provider pricing is not necessarily subscription billing. Failed or interrupted reviews retain their reservation because final usage may be unavailable. Unchanged code, conversation, and review skill skip the model call. Pause Shadow to stop automatic reviews; **Stop review** cancels the current review. Reviews survive browser closure; a server restart marks interrupted reviews as stopped rather than pretending they are still running.
+
+Edit the Shadow review skill to emphasize correctness, security, performance, or token efficiency. The skill is included in every subsequent review; the engine still enforces the structured output and read-only tool boundary. Restore the default skill in Settings to undo customizations.
+
+## Continue Codex chats in OMP
+
+Choose **Import from Codex** in the sidebar or **Settings → Projects**. Select a local folder, choose an enabled OMP model, preview the chats, and add handoff instructions before importing. The folder is reused and the original Codex history remains unchanged. Importing does not start the agent; open the imported chat and send a message to continue. Repeating an import does not create duplicate chats.
+
+This transfer covers local sessions active within 30 days and up to 200 user and assistant messages per chat. Long chats retain the first request and recent messages. Tool history, attachments, running processes, and Codex-only integrations do not transfer. Stop active Codex work before continuing the same work in OMP.

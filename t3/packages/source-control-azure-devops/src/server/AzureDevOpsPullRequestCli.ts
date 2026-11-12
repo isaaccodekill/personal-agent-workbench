@@ -225,6 +225,8 @@ function involvementArgs(input: {
   readonly viewer: string;
 }): ReadonlyArray<string> {
   switch (input.involvement) {
+    case "mentioned":
+      throw new Error("Mentioned pull requests are supported for GitHub only.");
     case "authored":
       return ["--creator", input.viewer];
     case "reviewing":

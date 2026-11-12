@@ -1,3 +1,5 @@
+import { showCompletionNotification } from "../completionNotification";
+import { ShadowSettingsPanel } from "./ShadowSettingsPanel";
 import { useAtomValue } from "@effect/atom-react";
 import { NotificationSettings } from "./NotificationSettings";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
@@ -781,6 +783,19 @@ export function GeneralSettingsPanel() {
             />
           }
         />
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() =>
+            showCompletionNotification({
+              title: "Completion preview",
+              description: "Your work is ready. Click this card to dismiss the preview.",
+              onOpen: () => {},
+            })
+          }
+        >
+          Preview completion notification
+        </Button>
       </SettingsSection>
 
       <SettingsSection id="sidebar" title="Sidebar">
@@ -861,7 +876,7 @@ export function GeneralSettingsPanel() {
         />
         <SettingsRow
           {...searchableSetting("working-shelf")}
-          description="Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. The boring sidebar in Labs has no Working section."
+          description="Move running chats into a separate Working section. Off by default so chats keep their place while the agent works. The boring sidebar in Labs has no Working section."
           resetAction={
             settings.sidebarWorkingShelfEnabled !==
             DEFAULT_UNIFIED_SETTINGS.sidebarWorkingShelfEnabled ? (
@@ -1713,6 +1728,8 @@ export function ThreadsSettingsPanel() {
           <SnoozePresetsRow />
         </SettingsSection>
       ) : null}
+
+      {!isProjectScope && <ShadowSettingsPanel />}
 
       <SettingsSection id="usage-limits" title="Usage limits">
         <SettingsRow

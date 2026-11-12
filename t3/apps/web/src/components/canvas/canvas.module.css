@@ -470,26 +470,54 @@
 .canvas-card {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   width: 100%;
-  padding: 10px 12px;
+  min-width: 0;
+  padding: 10px 14px;
   margin-bottom: 4px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 16px;
   text-align: left;
-  background: var(--muted);
+  background: var(--secondary);
   color: var(--foreground);
   cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.canvas-card:hover {
+  background: var(--accent);
+}
+.canvas-card:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.canvas-card > svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+.canvas-card-copy {
+  flex: 1;
+  min-width: 0;
+}
+.canvas-card strong,
+.canvas-card small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.45;
 }
 .canvas-card strong {
-  display: block;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
 }
 .canvas-card small {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
+}
+@media (prefers-reduced-motion: reduce) {
+  .canvas-card {
+    transition: none;
+  }
 }
 @container (max-width: 640px) {
   .canvas-comment-position {

@@ -302,3 +302,26 @@ describe("sortActiveThreadsByOrderKey", () => {
     expect(sortActiveThreadsByOrderKey(updated).map((thread) => thread.id)).toEqual(orderedIds);
   });
 });
+
+describe("stable sidebar activity", () => {
+  it("does not reorder chats when a run starts or completes", () => {
+    const rows = [
+      { id: "newer", createdAt: "2026-11-12T12:00:00Z" },
+      { id: "older", createdAt: "2026-11-11T12:00:00Z" },
+    ];
+    for (const status of ["running", "completed"]) {
+      const changed = rows.map((r) => ({
+        ...r,
+        latestRun:
+          r.id === "older"
+            ? {
+                status,
+                startedAt: "2026-11-12T15:00:00Z",
+                completedAt: status === "completed" ? "2026-11-12T15:01:00Z" : null,
+              }
+            : null,
+      }));
+      expect(sortActiveThreadsByOrderKey(changed).map((r) => r.id)).toEqual(["newer", "older"]);
+    }
+  });
+});

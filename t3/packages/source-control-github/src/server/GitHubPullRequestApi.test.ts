@@ -1531,6 +1531,25 @@ layer("GitHubPullRequestApi.layer", (it) => {
     }),
   );
 
+  it.effect("searches mentions without falling back to unrelated repository rows", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(Effect.succeed(searchPage([])));
+      const cli = yield* GitHubPullRequestApi.GitHubPullRequestApi;
+      const page = yield* cli.listPullRequests({
+        cwd: "/w",
+        host: "github.com",
+        repository: "acme/web",
+        state: "open",
+        involvement: "mentioned",
+        viewer: "bilal",
+        limit: 10,
+      });
+      expect(page.items).toEqual([]);
+      expect(mockedExecute.mock.calls).toHaveLength(1);
+      expect(searchQueryOfCall(0)).toContain("mentions:bilal");
+    }),
+  );
+
   it.effect("keeps a searched-for qualifier inside the phrase", () =>
     Effect.gen(function* () {
       mockedExecute.mockReturnValue(Effect.succeed(searchPage([])));

@@ -248,7 +248,7 @@ const makeImporter = Effect.fn(function* (
     ),
   );
   const importer = Context.get(context, AgentSessionImporter.AgentSessionImporter);
-  return { run: importer.importRecentAgentThreads({ projectId }), published };
+  return { run: importer.importRecentAgentThreads({ projectId }), service: importer, published };
 });
 
 it.effect(
@@ -448,4 +448,72 @@ it.effect("imports under a policy ceiling in the project's default, kept under t
       "auto-accept-edits",
     );
   }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect(
+  "imports selected Codex chats into an independent OMP conversation without resuming Codex",
+  () =>
+    Effect.gen(function* () {
+      const source = candidate(CODEX_MODEL_SELECTION, "omp-transfer");
+      const other = candidate(CODEX_MODEL_SELECTION, "unselected");
+      const instanceId = ProviderInstanceId.make("acpRegistry_omp");
+      const importer = yield* makeImporter(
+        [source, other],
+        Effect.void,
+        ServerSettings.layerTest({
+          providerInstances: {
+            [instanceId]: {
+              driver: ProviderDriverKind.make("acpRegistry"),
+              enabled: true,
+              config: { agentId: "omp" },
+            },
+          },
+        }),
+      );
+      const input = {
+        projectId,
+        codexSessionIds: [source.source.providerSessionId],
+        targetModelSelection: { instanceId, model: "test-model" },
+        handoffBrief: "Preserve the API. Add tests before changing behavior.",
+      };
+      expect(yield* importer.service.importRecentAgentThreads(input)).toEqual({
+        importedCount: 1,
+        skippedCount: 0,
+      });
+      const id = ThreadId.make(`${importId(source)}:omp`);
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const records = yield* projections.getThreadRecords(id, ["messages"]);
+      expect(records.thread.providerInstanceId).toBe(instanceId);
+      expect(records.thread.activeProviderThreadId).toBeNull();
+      expect(records.messages.at(-1)?.text).toContain(input.handoffBrief);
+      const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+      expect(
+        Option.getOrThrow(yield* runtimes.getByThreadId({ threadId: id })).resumeCursor,
+      ).toBeNull();
+      const before = importer.published.length;
+      expect(yield* importer.service.importRecentAgentThreads(input)).toEqual({
+        importedCount: 1,
+        skippedCount: 0,
+      });
+      expect(importer.published.length).toBe(before);
+      const recoveredPrompt = {
+        role: "user" as const,
+        text: "Opening prompt recovered from Codex app delegation",
+        createdAt: timestamp,
+        origin: "codex_app_prompt" as const,
+      };
+      source.thread.messages.unshift(recoveredPrompt);
+      yield* importer.service.importRecentAgentThreads(input);
+      const repaired = yield* projections.getThreadRecords(id, ["messages"]);
+      expect(repaired.messages).toHaveLength(records.messages.length + 1);
+      expect(repaired.messages.some((message) => message.text.includes(input.handoffBrief))).toBe(
+        true,
+      );
+      expect(
+        repaired.messages.filter((message) => message.text === source.thread.messages[0]?.text),
+      ).toHaveLength(1);
+      const afterRepair = importer.published.length;
+      yield* importer.service.importRecentAgentThreads(input);
+      expect(importer.published.length).toBe(afterRepair);
+    }).pipe(Effect.scoped, Effect.provide(persistence)),
 );

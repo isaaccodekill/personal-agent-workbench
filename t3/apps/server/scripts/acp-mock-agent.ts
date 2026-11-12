@@ -1152,6 +1152,29 @@ const program = Effect.gen(function* () {
           },
           { sessionUpdate: "plan_removed", planId: "plan-a" },
           {
+            sessionUpdate: "tool_call",
+            toolCallId: "eval-screenshot",
+            name: "eval",
+            title: "Inspecting Calculator",
+            kind: "execute",
+            status: "in_progress",
+            rawInput: { code: "await computer.screenshot()", language: "js" },
+          },
+          {
+            sessionUpdate: "tool_call_update",
+            toolCallId: "eval-screenshot",
+            status: "completed",
+            rawOutput: {
+              content: [
+                { type: "text", text: "Calculator screenshot" },
+                { type: "image", mimeType: "image/png", data: "AQID" },
+              ],
+            },
+            content: [
+              { type: "content", content: { type: "text", text: "Calculator screenshot" } },
+            ],
+          },
+          {
             sessionUpdate: "terminal_update",
             terminalId: "standalone-terminal",
             command: "printf proof",

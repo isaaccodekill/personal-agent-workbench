@@ -1,5 +1,6 @@
 import type { PullRequestInvolvement, PullRequestListState } from "@t3tools/contracts";
 import {
+  AtSignIcon,
   CalendarArrowDownIcon,
   CalendarArrowUpIcon,
   ClockIcon,
@@ -18,8 +19,9 @@ import { PullRequestGlyph } from "./pullRequestIcons";
 
 export const INVOLVEMENT_TABS = [
   { value: "all", label: "All", Icon: LayersIcon },
-  { value: "reviewing", label: "Reviewing", Icon: EyeIcon },
-  { value: "authored", label: "Authored", Icon: PenLineIcon },
+  { value: "reviewing", label: "Review requested", Icon: EyeIcon },
+  { value: "authored", label: "Opened by me", Icon: PenLineIcon },
+  { value: "mentioned", label: "Mentioned", Icon: AtSignIcon },
 ] as const satisfies ReadonlyArray<PullRequestFilterOption<PullRequestInvolvement>>;
 
 export const STATE_TABS = [

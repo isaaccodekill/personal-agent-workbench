@@ -197,6 +197,29 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new AgentSessionImportProjectChangedError({ projectId: input.projectId });
     }
+    let targetDriver: ProviderDriverKind | undefined;
+    if (input.targetModelSelection) {
+      const settings = yield* settingsService.getSettings.pipe(
+        Effect.mapError(
+          (cause) => new AgentSessionScanError({ operation: "read-settings", cause }),
+        ),
+      );
+      const target = settings.providerInstances[input.targetModelSelection.instanceId];
+      const config = target?.config as { agentId?: string; commandPath?: string } | undefined;
+      if (
+        !target ||
+        target.enabled === false ||
+        target.driver !== "acpRegistry" ||
+        !/omp|oh.my.pi/i.test(
+          `${input.targetModelSelection.instanceId} ${target.displayName ?? ""} ${config?.agentId ?? ""} ${config?.commandPath ?? ""}`,
+        )
+      )
+        return yield* new AgentSessionScanError({
+          operation: "read-settings",
+          cause: "Selected OMP provider is unavailable",
+        });
+    }
+    targetDriver = input.targetModelSelection ? ProviderDriverKind.make("acpRegistry") : undefined;
     // Imports run in full access, except under a policy ceiling: then in the project's default,
     // which the policy keeps under it, so imported threads never sit above the ceiling.
     const runtimeMode =
@@ -220,6 +243,7 @@ const make = Effect.gen(function* () {
         ),
       );
     const completedSources = runtimeRows.flatMap((runtime) => {
+      if (Boolean(input.targetModelSelection) !== runtime.threadId.endsWith(":omp")) return [];
       const payload = decodeImportedTranscriptPayload(runtime.runtimePayload);
       if (
         Option.isNone(payload) ||
@@ -231,7 +255,10 @@ const make = Effect.gen(function* () {
       }
       return payload.value.importedTranscripts ?? [];
     });
-    const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources);
+    const outcomes = scanner.recentThreads(
+      project.workspaceRoot,
+      input.targetModelSelection ? [] : completedSources,
+    );
     const importedThreadIds = new Set<ThreadId>();
     let importedCount = 0;
     let skippedCount = 0;
@@ -243,8 +270,13 @@ const make = Effect.gen(function* () {
           return;
         }
         const source = outcome.source;
+        if (
+          input.codexSessionIds &&
+          (source.provider !== "codex" || !input.codexSessionIds.includes(source.providerSessionId))
+        )
+          return;
         const threadId = ThreadId.make(
-          `import:${source.providerInstanceId}:${source.providerSessionId}`,
+          `import:${source.providerInstanceId}:${source.providerSessionId}${input.targetModelSelection ? ":omp" : ""}`,
         );
         if (outcome._tag === "AlreadyImported") {
           importedThreadIds.add(threadId);
@@ -276,21 +308,25 @@ const make = Effect.gen(function* () {
           const persistRuntime = runtimes.upsert(
             {
               threadId,
-              providerName: driver,
-              providerInstanceId: thread.providerInstanceId,
-              adapterKey: driver,
+              providerName: targetDriver ?? driver,
+              providerInstanceId:
+                input.targetModelSelection?.instanceId ?? thread.providerInstanceId,
+              adapterKey: targetDriver ?? driver,
               runtimeMode,
               status: "stopped",
               lastSeenAt: thread.updatedAt,
-              resumeCursor:
-                thread.source === "claudeAgent"
+              resumeCursor: input.targetModelSelection
+                ? null
+                : thread.source === "claudeAgent"
                   ? { threadId, resume: thread.providerSessionId }
                   : { threadId: nativeThreadId },
               runtimePayload: { cwd: project.workspaceRoot },
             },
             { onConflict: "ignore" },
           );
-          const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
+          const existing = yield* Effect.option(
+            orchestrator.getThreadRecords(threadId, ["messages"]),
+          );
           if (Option.isSome(existing)) {
             if (existing.value.thread.projectId !== input.projectId) {
               return yield* new AgentSessionThreadProjectConflictError({
@@ -301,6 +337,22 @@ const make = Effect.gen(function* () {
             }
             if (existing.value.thread.historyOrigin !== "v1_import") {
               return yield* new AgentSessionThreadModifiedError({ threadId });
+            }
+            if (input.targetModelSelection) {
+              const missing = thread.messages.filter(
+                (message) =>
+                  message.origin === "codex_app_prompt" &&
+                  !existing.value.messages.some(
+                    (saved) => saved.role === "user" && saved.text === message.text,
+                  ),
+              );
+              if (missing.length > 0) {
+                yield* eventSink.write({
+                  events: missing.flatMap((message, index) =>
+                    messageEvents({ threadId, index: 1_000_000 + index, message }),
+                  ),
+                });
+              }
             }
             yield* persistRuntime;
             yield* runtimes.recordImportedTranscript({ threadId, source });
@@ -321,15 +373,18 @@ const make = Effect.gen(function* () {
             id: threadId,
             projectId: input.projectId,
             title: thread.title.trim() === "" ? "Untitled thread" : thread.title,
-            providerInstanceId: thread.providerInstanceId,
-            modelSelection: { instanceId: thread.providerInstanceId, model },
+            providerInstanceId: input.targetModelSelection?.instanceId ?? thread.providerInstanceId,
+            modelSelection: input.targetModelSelection ?? {
+              instanceId: thread.providerInstanceId,
+              model,
+            },
             runtimeMode,
             interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
             branch: null,
             worktreePath: null,
             linkedPullRequest: null,
             branchPullRequest: null,
-            activeProviderThreadId: providerThreadId,
+            activeProviderThreadId: input.targetModelSelection ? null : providerThreadId,
             historyOrigin: "v1_import",
             lineage: {
               parentThreadId: null,
@@ -340,8 +395,8 @@ const make = Effect.gen(function* () {
             createdAt,
             updatedAt,
             archivedAt: null,
-            settledOverride: "settled",
-            settledAt: updatedAt,
+            settledOverride: input.targetModelSelection ? null : "settled",
+            settledAt: input.targetModelSelection ? null : updatedAt,
             unsettledAt: null,
             snoozedUntil: null,
             snoozedAt: null,
@@ -375,13 +430,13 @@ const make = Effect.gen(function* () {
           };
 
           const committed = yield* eventSink.write({
-            unlessNativeThreadOwned: providerThread,
+            ...(input.targetModelSelection ? {} : { unlessNativeThreadOwned: providerThread }),
             events: [
               {
                 id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:created`),
                 type: "thread.created",
                 threadId,
-                providerInstanceId: thread.providerInstanceId,
+                providerInstanceId: appThread.providerInstanceId,
                 occurredAt: createdAt,
                 payload: appThread,
               },
@@ -416,15 +471,32 @@ const make = Effect.gen(function* () {
               ...thread.messages.flatMap((message, index) =>
                 messageEvents({ threadId, index, message }),
               ),
-              {
-                id: EventId.make(`${IMPORT_EVENT_PREFIX}:provider-thread:${providerThreadId}`),
-                type: "provider-thread.updated",
-                threadId,
-                driver,
-                providerInstanceId: thread.providerInstanceId,
-                occurredAt: updatedAt,
-                payload: providerThread,
-              },
+              ...(input.targetModelSelection
+                ? messageEvents({
+                    threadId,
+                    index: thread.messages.length,
+                    message: {
+                      role: "user",
+                      text: `Imported from Codex session ${source.providerSessionId}. Continue using the selected OMP agent. The original Codex conversation is unchanged. Imported history omits tools and attachments and may omit earlier messages. No work has been started by this import.\n\nHandoff brief (review before continuing):\n${input.handoffBrief?.trim() || "Read the original request and latest replies above. Confirm the objective and outstanding work before making changes."}`,
+                      createdAt: thread.updatedAt,
+                    },
+                  })
+                : []),
+              ...(input.targetModelSelection
+                ? []
+                : [
+                    {
+                      id: EventId.make(
+                        `${IMPORT_EVENT_PREFIX}:provider-thread:${providerThreadId}`,
+                      ),
+                      type: "provider-thread.updated" as const,
+                      threadId,
+                      driver,
+                      providerInstanceId: thread.providerInstanceId,
+                      occurredAt: updatedAt,
+                      payload: providerThread,
+                    },
+                  ]),
             ],
           });
           if (committed.length === 0) return null;

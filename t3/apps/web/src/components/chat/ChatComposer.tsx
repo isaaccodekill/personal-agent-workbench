@@ -159,6 +159,7 @@ import {
 import {
   ComposerContextActionsContext,
   composerContextRecordsFromDraft,
+  ShadowFindingAttachment,
 } from "../composerContextPresentation";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
@@ -3433,6 +3434,21 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   />
                 )}
 
+              {composerReviewComments.some((comment) => comment.sectionId === "shadow-review") && (
+                <div className="mb-3 flex flex-wrap gap-2" aria-label="Attached Shadow findings">
+                  {composerReviewComments
+                    .filter((comment) => comment.sectionId === "shadow-review")
+                    .map((comment) => (
+                      <ShadowFindingAttachment
+                        key={comment.id}
+                        comment={comment}
+                        onRemove={() =>
+                          removeComposerDraftReviewComment(composerDraftTarget, comment.id)
+                        }
+                      />
+                    ))}
+                </div>
+              )}
               {composerAttachmentMediaRow}
 
               {composerAttachmentFileList}

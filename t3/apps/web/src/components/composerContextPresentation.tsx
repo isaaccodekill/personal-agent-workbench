@@ -1,3 +1,4 @@
+import { Popover, PopoverPopup, PopoverTitle, PopoverTrigger } from "./ui/popover";
 import ChatMarkdown from "./ChatMarkdown";
 import { isSvgAttachment } from "@t3tools/shared/image";
 import { ReadOnlySourcePreview } from "./files/AttachmentFilePreview";
@@ -8,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { videoMimeType } from "@t3tools/shared/video";
-import { MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
+import { ShieldCheckIcon, XIcon, MessageCircleIcon, MousePointerClickIcon } from "lucide-react";
 import { createContext, type ReactElement, type ReactNode, use } from "react";
 import { ComposerContextActionsContext } from "./composerContextActions";
 
@@ -490,7 +491,58 @@ export function ComposerContextReferenceChip(props: {
   label: string;
 }): ReactElement {
   const records = use(ComposerContextRecordsContext);
-  return composerContextPresentationRegistry.render(props.kind, records.get(props.contextId), {
+  const entry = records.get(props.contextId);
+  if (entry?.kind === "review-comment" && entry.record.sectionId === "shadow-review") {
+    return <span hidden aria-hidden="true" />;
+  }
+  return composerContextPresentationRegistry.render(props.kind, entry, {
     label: props.label,
   });
+}
+
+export function ShadowFindingAttachment({
+  comment,
+  onRemove,
+}: {
+  comment: ReviewCommentContext;
+  onRemove: () => void;
+}) {
+  const title = comment.text.split("\n")[0] || "Review finding";
+  return (
+    <span className="my-1 inline-flex max-w-full items-center gap-1 rounded-xl border border-border/70 bg-muted/40 p-1 align-middle text-foreground">
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              className="flex min-w-0 max-w-72 items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+            />
+          }
+          aria-label={`Shadow finding: ${title}. Show details`}
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/60 bg-background">
+            <ShieldCheckIcon className="size-4 text-muted-foreground" />
+          </span>
+          <span className="min-w-0">
+            <span className="block truncate text-xs font-medium leading-5">{title}</span>
+            <span className="block truncate text-2xs font-normal leading-4 text-muted-foreground">
+              Shadow · {comment.filePath}
+            </span>
+          </span>
+        </PopoverTrigger>
+        <PopoverPopup side="top" width="lg" padding="compact">
+          <PopoverTitle>Shadow finding</PopoverTitle>
+          <ComposerReviewCommentDetails comment={comment} />
+        </PopoverPopup>
+      </Popover>
+      <button
+        type="button"
+        aria-label={`Remove Shadow finding: ${title}`}
+        onClick={onRemove}
+        className="mr-1 flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+      >
+        <XIcon className="size-3.5" />
+      </button>
+    </span>
+  );
 }

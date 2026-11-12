@@ -9,6 +9,7 @@ import {
   ProviderInstanceId,
   resolveProviderInstanceEnabled,
   type AgentSessionImportSource,
+  type AgentSessionConversation,
   type AgentSessionProjectCandidate,
   type AgentSessionProjectGit,
   type AgentSessionScanResult,
@@ -135,6 +136,9 @@ const TranscriptRecord = Schema.Struct({
     Schema.Struct({
       id: Schema.optional(Schema.String),
       session_id: Schema.optional(Schema.String),
+      name: Schema.optional(Schema.String),
+      namespace: Schema.optional(Schema.String),
+      output: Schema.optional(Schema.String),
       type: Schema.optional(Schema.String),
       role: Schema.optional(Schema.String),
       message: Schema.optional(Schema.String),
@@ -187,6 +191,7 @@ interface AgentSessionTranscriptMetadata {
 }
 
 export interface AgentSessionThreadMessage {
+  readonly origin?: "codex_app_prompt";
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly createdAt: string;
@@ -218,6 +223,9 @@ export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
     readonly scan: Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
+    readonly previewCodex: (
+      workspaceRoot: string,
+    ) => Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
     readonly recentThreads: (
       workspaceRoot: string,
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
@@ -434,6 +442,21 @@ export function parseAgentSessionTranscript(
   return parseAgentSessionRecords(input, records, claudeFields);
 }
 
+function codexAppPrompt(record: DecodedTranscriptRecord): string | null {
+  const payload = record.payload;
+  if (
+    record.type !== "response_item" ||
+    payload?.type !== "function_call_output" ||
+    payload.namespace !== "codex_app" ||
+    payload.name !== "create_thread"
+  )
+    return null;
+  const match = payload.output?.match(
+    /^\s*<codex_delegation>\s*(?:<source_thread_id>[^<]*<\/source_thread_id>\s*)?<input>([\s\S]*)<\/input>\s*<\/codex_delegation>\s*$/,
+  );
+  return match?.[1]?.trim() || null;
+}
+
 function parseAgentSessionRecords(
   input: AgentSessionTranscriptMetadata,
   records: ReadonlyArray<DecodedTranscriptRecord>,
@@ -573,6 +596,17 @@ function parseAgentSessionRecords(
       continue;
     }
 
+    const appPrompt = codexAppPrompt(record);
+    if (appPrompt !== null) {
+      retainMessage({
+        role: "user",
+        text: appPrompt,
+        createdAt: normalizeTimestamp(record.timestamp, fallbackTimestamp),
+        codexResponseUser: true,
+        origin: "codex_app_prompt",
+      });
+      continue;
+    }
     if (record.type === "session_meta") {
       const sessionId = record.payload?.id?.trim() || record.payload?.session_id?.trim();
       if (!hasCodexSessionId && sessionId) {
@@ -678,6 +712,7 @@ function shouldRetainDecodedRecord(
   }
   if (extractDecodedCwd(record) !== null) return true;
   return (
+    codexAppPrompt(record) !== null ||
     record.type === "session_meta" ||
     record.type === "turn_context" ||
     (record.type === "event_msg" && record.payload?.type === "user_message") ||
@@ -789,6 +824,7 @@ export const make = Effect.gen(function* () {
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const projectStore = yield* ProjectStore.ProjectStoreV2;
   const baseDir = path.resolve(serverConfig.baseDir);
+  const realBaseDir = yield* fileSystem.realPath(baseDir).pipe(Effect.orElseSucceed(() => baseDir));
   const worktreesDir = path.resolve(serverConfig.worktreesDir);
   const isWindows = (yield* HostProcess.Platform) === "win32";
   const foldWorktreeCase = isWindows;
@@ -800,10 +836,7 @@ export const make = Effect.gen(function* () {
       normalizeProjectPathForComparison(path.resolve(directory)),
     ),
   );
-  const excludedProjectAncestors = [
-    path.join(homeDir, "Downloads"),
-    path.join(homeDir, "Documents", "Codex"),
-  ];
+  const excludedProjectAncestors = [path.join(homeDir, "Downloads")];
 
   const isExcludedProjectPath = (candidatePath: string) =>
     excludedProjectRoots.has(normalizeProjectPathForComparison(candidatePath)) ||
@@ -814,6 +847,9 @@ export const make = Effect.gen(function* () {
     ) ||
     normalizeForWorktreeMatch(candidatePath, foldWorktreeCase).startsWith(
       normalizeForWorktreeMatch(baseDir, foldWorktreeCase),
+    ) ||
+    normalizeForWorktreeMatch(candidatePath, foldWorktreeCase).startsWith(
+      normalizeForWorktreeMatch(realBaseDir, foldWorktreeCase),
     ) ||
     isT3ManagedWorktree(candidatePath, worktreesDir, foldWorktreeCase);
 
@@ -1286,7 +1322,10 @@ export const make = Effect.gen(function* () {
   // Only chats left in an excluded folder, such as Codex's scratch folder, take their project's root.
   const projectCwd = (cwd: string, projectRoots: ReadonlyArray<string> | undefined) =>
     projectRoots !== undefined &&
-    isExcludedProjectPath(path.resolve(expandHomePath(cwd.trim(), homeDir)))
+    (isExcludedProjectPath(path.resolve(expandHomePath(cwd.trim(), homeDir))) ||
+      path
+        .resolve(expandHomePath(cwd.trim(), homeDir))
+        .startsWith(path.join(homeDir, "Documents", "Codex") + path.sep))
       ? projectRoots[0]!
       : cwd;
 
@@ -1942,7 +1981,37 @@ export const make = Effect.gen(function* () {
     completedSources = [],
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources));
 
-  return AgentSessionScanner.of({ scan, recentThreads });
+  const previewCodex = Effect.fn("AgentSessionScanner.previewCodex")(function* (
+    workspaceRoot: string,
+  ) {
+    const conversations: AgentSessionConversation[] = [];
+    let skipped = false;
+    yield* Stream.runForEach(recentThreads(workspaceRoot), (outcome) =>
+      Effect.sync(() => {
+        if (outcome._tag === "Skipped") skipped = true;
+        if (outcome._tag !== "Importable" || outcome.thread.source !== "codex") return;
+        const t = outcome.thread;
+        conversations.push({
+          sessionId: t.providerSessionId,
+          providerInstanceId: t.providerInstanceId,
+          title: t.title,
+          updatedAt: t.updatedAt,
+          firstRequest: t.messages.find((m) => m.role === "user")?.text.slice(0, 4000) ?? "",
+          latestReply:
+            t.messages.findLast((m) => m.role === "assistant")?.text.slice(0, 4000) ?? "",
+          messageCount: t.messages.length,
+          omittedMessageCount: t.omittedMessageCount,
+        });
+      }),
+    );
+    return {
+      candidates: [],
+      conversations,
+      scannedAt: DateTime.formatIso(yield* DateTime.now),
+      truncated: skipped,
+    };
+  });
+  return AgentSessionScanner.of({ scan, recentThreads, previewCodex });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

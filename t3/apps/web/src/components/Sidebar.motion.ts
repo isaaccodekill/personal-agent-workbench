@@ -1,5 +1,5 @@
-const motionTiming = { duration: 150, easing: "ease-out" };
-const rowTravel = (height: number) => Math.min(height, 40);
+const motionTiming = { duration: 180, easing: "cubic-bezier(0.23, 1, 0.32, 1)" };
+const rowTravel = (height: number) => Math.min(height, 4);
 // Fades clone removed rows and animate clones and entries; intervening layout reads force reflows.
 const MAX_FADED_ROWS_PER_UPDATE = 40;
 
@@ -102,7 +102,8 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
     cancel(node);
     const entry = entering.get(node);
     if (entry) entry.travel = 0;
-    if (offset === 0 && !entry) return;
+    // Long reorders should settle immediately, never fly across the sidebar.
+    if (Math.abs(offset) > 48 || (offset === 0 && !entry)) return;
     const animation = node.animate(
       [{ transform: `translateY(${offset}px)` }, { transform: "translateY(0px)" }],
       motionTiming,
@@ -173,7 +174,11 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
         for (const [node, position] of positions!) {
           if (next.has(node)) continue;
           const delta = ridingDelta(oldOrder, oldOrder.indexOf(node), (n) => next.has(n));
-          fadeOut(node, position, delta === undefined ? rowTravel(position.height) : -delta);
+          fadeOut(
+            node,
+            position,
+            delta === undefined ? rowTravel(position.height) : Math.max(-4, Math.min(4, -delta)),
+          );
         }
       }
       for (const [node, entry] of entering) {
@@ -192,7 +197,10 @@ export function createSidebarListMotion(parent: HTMLUListElement) {
           if (previousTop === undefined) {
             if (position.height > 0) {
               const delta = ridingDelta(nextOrder, index, (n) => positions!.has(n));
-              const travel = delta === undefined ? -rowTravel(position.height) : delta;
+              const travel =
+                delta === undefined
+                  ? -rowTravel(position.height)
+                  : Math.max(-4, Math.min(4, delta));
               const animation = node.animate(
                 [
                   { opacity: 0, transform: `translateY(${travel}px)` },

@@ -53,7 +53,7 @@ import {
   writePullRequestListPreferences,
 } from "./pullRequestListPreferences";
 import { environmentMachineIcon } from "../EnvironmentMachineIcon";
-import { PullRequestDetailPanel } from "./PullRequestDetailPanel";
+import { PullRequestReviewWorkspace } from "./PullRequestReviewWorkspace";
 import {
   PullRequestFiltersMenu,
   PullRequestSearchInput,
@@ -1520,7 +1520,8 @@ export function PullRequestsPage() {
             deviceAvailable={false}
             pullRequestStatusSeeds={listedPullRequestTabStatuses}
           >
-            <PullRequestDetailPanel
+            <PullRequestReviewWorkspace
+              onChatOpen={() => setMaximized(true)}
               getShortcutContext={getShortcutContext}
               shortcutsEnabled={activePullRequestSurface?.id === renderedPullRequestSurface.id}
               key={renderedPullRequestSurface.id}

@@ -17,6 +17,12 @@ import { WS_METHODS } from "./rpc.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
 export const CLIENT_GUARDED_RPC_SCOPES = {
+  [WS_METHODS.shadowRead]: AuthOrchestrationReadScope,
+  [WS_METHODS.shadowConfigure]: AuthOrchestrationOperateScope,
+  [WS_METHODS.shadowReview]: AuthOrchestrationOperateScope,
+  [WS_METHODS.shadowCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.shadowDismiss]: AuthOrchestrationOperateScope,
+  [WS_METHODS.shadowSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.canvasRead]: AuthOrchestrationReadScope,
   [WS_METHODS.canvasCreate]: AuthOrchestrationOperateScope,
   [WS_METHODS.canvasPropose]: AuthOrchestrationOperateScope,

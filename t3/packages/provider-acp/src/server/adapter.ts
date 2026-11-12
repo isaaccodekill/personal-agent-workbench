@@ -43,6 +43,7 @@ import {
   compactDynamicToolOutput,
   htmlRenderFromToolItem,
   mcpToolResultOutput,
+  toolOutputImages,
 } from "@t3tools/shared/toolOutput";
 import { FILE_HEADERS_ONLY, formatPatch, structuredPatch } from "diff";
 import * as Cause from "effect/Cause";
@@ -76,6 +77,7 @@ import { mcpToolPresentation } from "@t3tools/provider-core/server/mcpToolPresen
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
 import {
+  terminalizeInterruptedEvalOutput,
   applyAcpAgentTerminalUpdate,
   acpContentBlockDisplayText,
   embeddedTerminalIdsFromSessionUpdate,
@@ -4016,7 +4018,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           const startedAt = context.toolStartedAt.get(toolCall.toolCallId) ?? now;
           context.toolStartedAt.set(toolCall.toolCallId, startedAt);
           const completedAt = completedAtForStatus(status, now);
-          const title = toolCall.title ?? null;
+          const evalTitle =
+            toolCall.data.name === "eval"
+              ? (unknownRecord(toolCall.data.rawInput)?.title ?? toolCall.data.title)
+              : undefined;
+          const title = typeof evalTitle === "string" ? evalTitle : (toolCall.title ?? null);
           yield* emitProviderEvent({
             type: "node.updated",
             driver,
@@ -4056,7 +4062,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             updatedAt: now,
           } as const;
           const rawInput = toolCall.data.rawInput;
-          const rawOutput = toolCall.data.rawOutput ?? toolCall.data.content;
+          const reportedOutput = toolCall.data.rawOutput ?? toolCall.data.content;
+          const rawOutput =
+            status === "interrupted"
+              ? terminalizeInterruptedEvalOutput(reportedOutput)
+              : reportedOutput;
           const changes = structuredFileChanges(toolCall);
           const path = changes[0]?.path ?? pathFromToolCall(toolCall);
           const diffText =
@@ -4244,6 +4254,27 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 break;
               }
               case "execute": {
+                const blocks = Array.isArray(toolCall.data.content)
+                  ? toolCall.data.content.flatMap((entry) => {
+                      const block = unknownRecord(entry);
+                      return block?.type === "content" ? [block.content] : [];
+                    })
+                  : [];
+                const output =
+                  toolOutputImages(rawOutput).length > 0 ? rawOutput : { content: blocks };
+                if (toolCall.data.name === "eval" || toolOutputImages(output).length > 0) {
+                  turnItem = {
+                    ...base,
+                    type: "dynamic_tool",
+                    toolName:
+                      typeof toolCall.data.name === "string" ? toolCall.data.name : "execute",
+                    input: rawInput ?? {},
+                    ...(rawOutput === undefined && blocks.length === 0
+                      ? {}
+                      : { output: toolOutputImages(output).length > 0 ? output : rawOutput }),
+                  };
+                  break;
+                }
                 const exitCode = acpProjectedCommandExitCode(status, rawOutput);
                 turnItem = {
                   ...base,

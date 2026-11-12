@@ -1,3 +1,4 @@
+import { ShadowConversation } from "./shadow/ShadowConversation";
 import { CanvasConversationBridge } from "./canvas/CanvasConversationBridge";
 import { ChildThreadApprovals } from "./chat/ChildThreadApprovals";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
@@ -228,6 +229,7 @@ import {
   DraftId,
 } from "../composerDraftStore";
 import { type TerminalContextDraft } from "../lib/terminalContext";
+import { reviewCommentContextId } from "../lib/composerContextRecords";
 import { collectInlineContextIds } from "../lib/composerContextReferences";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useKnownTerminalSessions, useThreadRunningTerminalIds } from "../state/terminalSessions";
@@ -3292,7 +3294,7 @@ export default function ChatView(props: ChatViewProps) {
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
             className={cn(
-              "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
+              "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-drawer",
               isElectron
                 ? cn(
                     "drag-region flex h-[var(--workspace-topbar-height)] min-h-[var(--workspace-topbar-height)] shrink-0 items-center px-3 sm:px-5",
@@ -3418,7 +3420,47 @@ export default function ChatView(props: ChatViewProps) {
                     : {})}
                   {...(onOpenWorktreeSetupTerminal ? { onOpenWorktreeSetupTerminal } : {})}
                   isPreparingWorktree={isPreparingWorktree}
-                  footer={timelineFooter}
+                  footer={
+                    <>
+                      {timelineFooter}
+                      {activeThreadRef &&
+                        String(activeThread?.providerInstanceId).includes("omp") && (
+                          <ShadowConversation
+                            key={scopedThreadKey(activeThreadRef)}
+                            threadRef={activeThreadRef}
+                            working={isWorking}
+                            onSend={sendAppMessageStable}
+                            onDiscuss={(finding) => {
+                              const prompt = composerRef.current?.readSnapshot().value ?? "";
+                              if (
+                                collectInlineContextIds(prompt).includes(
+                                  reviewCommentContextId(`shadow-${finding.id}`),
+                                )
+                              ) {
+                                focusComposerStable();
+                                return;
+                              }
+                              useComposerDraftStore.getState().addReviewComment(
+                                composerDraftTarget,
+                                {
+                                  id: `shadow-${finding.id}`,
+                                  sectionId: "shadow-review",
+                                  sectionTitle: "Shadow review",
+                                  filePath: finding.location,
+                                  startIndex: 0,
+                                  endIndex: 0,
+                                  rangeLabel: "Finding",
+                                  text: `${finding.title}\n${finding.detail}`,
+                                  diff: "",
+                                },
+                                { allowDuplicateReference: true },
+                              );
+                              focusComposerStable();
+                            }}
+                          />
+                        )}
+                    </>
+                  }
                   listRef={legendListRef}
                   runs={serverProjection?.runs ?? []}
                   latestRun={activeActivityRun}
@@ -3562,10 +3604,10 @@ export default function ChatView(props: ChatViewProps) {
                                 }
                               />
                             ) : null}
-                            {activeThreadRef && (
+                            {routeThreadDetailRef && (
                               <CanvasConversationBridge
-                                key={scopedThreadKey(activeThreadRef)}
-                                threadRef={activeThreadRef}
+                                key={scopedThreadKey(routeThreadDetailRef)}
+                                threadRef={routeThreadDetailRef}
                               />
                             )}
                             {!composerMounted ? null : (

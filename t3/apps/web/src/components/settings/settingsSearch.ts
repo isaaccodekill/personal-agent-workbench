@@ -834,6 +834,27 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: ["generated thread titles source control content default provider"],
   },
   {
+    id: "shadow-review-skill",
+    title: "Shadow review skill",
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: ["shadow agent reviewer skill instructions priorities emphasis"],
+  },
+  {
+    id: "shadow-review-model",
+    title: "Shadow review model",
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: ["shadow agent omp reviewer model"],
+  },
+  {
+    id: "shadow-review-budget",
+    title: "Shadow spending allowance",
+    to: "/settings/threads",
+    scope: "environment",
+    searchTerms: ["shadow agent budget cost spending review tokens"],
+  },
+  {
     id: "thread-title-instructions",
     title: "Thread title instructions",
     to: "/settings/threads",

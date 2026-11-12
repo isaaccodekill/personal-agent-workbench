@@ -1,3 +1,11 @@
+import { TaskUsageInput, TaskUsageResult } from "./taskUsage.ts";
+import {
+  ShadowThreadInput,
+  ShadowConfigureInput,
+  ShadowDismissInput,
+  ShadowDocument,
+  ShadowError,
+} from "./shadow.ts";
 import {
   CanvasThreadInput,
   CanvasCreateInput,
@@ -422,6 +430,13 @@ import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
 
 export const WS_METHODS = {
+  taskUsage: "usage.tasks",
+  shadowRead: "shadow.read",
+  shadowConfigure: "shadow.configure",
+  shadowReview: "shadow.review",
+  shadowCancel: "shadow.cancel",
+  shadowDismiss: "shadow.dismiss",
+  shadowSubscribe: "shadow.subscribe",
   canvasRead: "canvas.read",
   canvasCreate: "canvas.create",
   canvasPropose: "canvas.propose",
@@ -2079,6 +2094,44 @@ export class RpcScopeAuthorization extends RpcMiddleware.Service<RpcScopeAuthori
   { error: EnvironmentAuthorizationError },
 ) {}
 
+const WsTaskUsageRpc = Rpc.make(WS_METHODS.taskUsage, {
+  payload: TaskUsageInput,
+  success: TaskUsageResult,
+  error: Schema.Union([UsageReadError, EnvironmentAuthorizationError]),
+});
+
+const WsShadowReadRpc = Rpc.make(WS_METHODS.shadowRead, {
+  payload: ShadowThreadInput,
+  success: ShadowDocument,
+  error: Schema.Union([ShadowError, EnvironmentAuthorizationError]),
+});
+const WsShadowConfigureRpc = Rpc.make(WS_METHODS.shadowConfigure, {
+  payload: ShadowConfigureInput,
+  success: ShadowDocument,
+  error: Schema.Union([ShadowError, EnvironmentAuthorizationError]),
+});
+const WsShadowReviewRpc = Rpc.make(WS_METHODS.shadowReview, {
+  payload: ShadowThreadInput,
+  success: ShadowDocument,
+  error: Schema.Union([ShadowError, EnvironmentAuthorizationError]),
+});
+const WsShadowCancelRpc = Rpc.make(WS_METHODS.shadowCancel, {
+  payload: ShadowThreadInput,
+  success: ShadowDocument,
+  error: Schema.Union([ShadowError, EnvironmentAuthorizationError]),
+});
+const WsShadowDismissRpc = Rpc.make(WS_METHODS.shadowDismiss, {
+  payload: ShadowDismissInput,
+  success: ShadowDocument,
+  error: Schema.Union([ShadowError, EnvironmentAuthorizationError]),
+});
+const WsShadowSubscribeRpc = Rpc.make(WS_METHODS.shadowSubscribe, {
+  payload: ShadowThreadInput,
+  success: ShadowDocument,
+  error: Schema.Union([ShadowError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsCanvasReadRpc = Rpc.make(WS_METHODS.canvasRead, {
   payload: CanvasThreadInput,
   success: CanvasDocument,
@@ -2112,6 +2165,13 @@ const WsCanvasSubscribeRpc = Rpc.make(WS_METHODS.canvasSubscribe, {
 });
 
 export const WsRpcGroup = RpcGroup.make(
+  WsTaskUsageRpc,
+  WsShadowReadRpc,
+  WsShadowConfigureRpc,
+  WsShadowReviewRpc,
+  WsShadowCancelRpc,
+  WsShadowDismissRpc,
+  WsShadowSubscribeRpc,
   WsCanvasReadRpc,
   WsCanvasCreateRpc,
   WsCanvasProposeRpc,

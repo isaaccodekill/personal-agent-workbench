@@ -1,0 +1,44 @@
+{
+  "runtime": "omp/18.18.6 + workbench desktop.patch",
+  "conversation": "Test Calculator Desktop Activation",
+  "conversationUrl": "http://localhost:5733/29fc1474-fbc3-4bfe-b448-adc4f2d5b988/c2008ab9-d370-4bab-a959-7220a472ce37",
+  "checks": {
+    "foreground": {
+      "status": "passed",
+      "interaction": "verified",
+      "freshFocused": true,
+      "windowId": "10173"
+    },
+    "background": {
+      "status": "passed",
+      "action": "All Clear",
+      "expectedValue": "\u200e0",
+      "interaction": "verified",
+      "grantAcquired": false
+    },
+    "cancellation": {
+      "status": "passed",
+      "turnStatus": "interrupted",
+      "evalCellStatus": "interrupted",
+      "lateResult": false,
+      "controlActiveAfter": false
+    },
+    "permission": {
+      "status": "passed",
+      "stage": "permission",
+      "delivery": "not_sent",
+      "automaticApprovalRequested": false
+    }
+  },
+  "automated": {
+    "ompTestsPassed": 155,
+    "t3ProviderStateTestsPassed": 54,
+    "ompTypecheck": "passed",
+    "t3ProviderTypecheck": "passed"
+  },
+  "limits": [
+    "Only macOS Calculator foreground/input and T3 Stop were exercised live on the patch.",
+    "Physical Escape, other OSes, and Docker container operations were not exercised.",
+    "The launcher is configured in the isolated development T3 environment; system OMP and installed DMG are unchanged."
+  ]
+}

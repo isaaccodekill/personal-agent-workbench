@@ -1,3 +1,5 @@
+import * as TaskUsageService from "./usage/TaskUsageService.ts";
+import * as ShadowService from "./shadow/ShadowService.ts";
 import * as CanvasService from "./canvas/CanvasService.ts";
 import { OrchestrationDispatchCommandError } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -1405,6 +1407,8 @@ export const layerWsRpc = (
   Layer.effectContext(
     Effect.gen(function* () {
       const canvas = yield* CanvasService.CanvasService;
+      const taskUsage = yield* TaskUsageService.TaskUsageService;
+      const shadow = yield* ShadowService.ShadowService;
       const currentSessionId = currentSession.sessionId;
       const sql = yield* SqlClient.SqlClient;
       const threadManagement = yield* ThreadManagementService.ThreadManagementService;
@@ -2929,6 +2933,13 @@ export const layerWsRpc = (
               (cause) => new OrchestrationDispatchCommandError({ message: cause.message, cause }),
             ),
           ),
+        [WS_METHODS.taskUsage]: (input) => taskUsage.read(input),
+        [WS_METHODS.shadowRead]: (input) => shadow.read(input.threadId),
+        [WS_METHODS.shadowConfigure]: (input) => shadow.configure(input),
+        [WS_METHODS.shadowReview]: (input) => shadow.review(input.threadId),
+        [WS_METHODS.shadowCancel]: (input) => shadow.cancel(input.threadId),
+        [WS_METHODS.shadowDismiss]: (input) => shadow.dismiss(input),
+        [WS_METHODS.shadowSubscribe]: (input) => shadow.subscribe(input.threadId),
         [WS_METHODS.canvasRead]: (input) => canvas.read(input.threadId),
         [WS_METHODS.canvasCreate]: (input) => canvas.create(input),
         [WS_METHODS.canvasPropose]: (input) => canvas.propose(input),
@@ -3065,7 +3076,10 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-        [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+        [WS_METHODS.agentSessionsScan]: (input) =>
+          input.workspaceRoot
+            ? agentSessionScanner.previewCodex(input.workspaceRoot)
+            : agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

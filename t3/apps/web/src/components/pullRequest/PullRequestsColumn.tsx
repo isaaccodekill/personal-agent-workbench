@@ -234,6 +234,23 @@ export function PullRequestsColumn({
       >
         <WorkspacePageContainer width="expanded" className="min-h-full gap-4">
           <div className="flex flex-col gap-3">
+            <div role="group" aria-label="PR inbox" className="flex flex-wrap items-center gap-1">
+              {INVOLVEMENT_TABS.map(({ value, label, Icon }) => (
+                <Button
+                  key={value}
+                  variant={involvement === value ? "secondary" : "ghost"}
+                  size="sm"
+                  aria-pressed={involvement === value}
+                  onClick={() => onInvolvement(value)}
+                >
+                  <Icon />
+                  {label}
+                </Button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              From connected projects{involvement === "mentioned" ? " · GitHub mentions" : ""}
+            </p>
             <div ref={inFlowSearchRef} className="flex flex-wrap items-center gap-2">
               <div className="min-w-0 basis-full @lg/pr-list:basis-0 @lg/pr-list:flex-1">
                 {searchInput}

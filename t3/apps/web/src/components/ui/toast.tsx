@@ -39,6 +39,7 @@ export type ThreadToastData = {
   threadRef?: ScopedThreadRef | null;
   threadId?: ThreadId | null;
   leadingIcon?: ReactNode;
+  completionCard?: { onOpen: () => void };
   tooltipStyle?: boolean;
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
@@ -366,6 +367,25 @@ function ToastBodyContent({
   const { className: secondaryActionClassName, ...secondaryActionRest } =
     secondaryActionProps ?? {};
 
+  if (toastData?.completionCard) {
+    return (
+      <button
+        type="button"
+        onClick={toastData.completionCard.onOpen}
+        className="flex min-w-0 flex-1 flex-col gap-1 rounded-xl px-1 py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        aria-label="Open completed chat"
+      >
+        <span className="flex min-w-0 w-full items-center gap-2.5">
+          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success text-background">
+            <CheckIcon aria-hidden className="size-3.5" strokeWidth={3} />
+          </span>
+          <Toast.Title className="min-w-0 truncate font-semibold" />
+        </span>
+        <Toast.Description className="block w-full truncate text-muted-foreground" />
+      </button>
+    );
+  }
+
   return (
     <>
       <div
@@ -593,6 +613,9 @@ function Toasts({ position }: { position: ToastPosition }) {
           "data-[position*=center]:-translate-x-1/2 data-[position*=center]:left-1/2",
         )}
         data-position={position}
+        data-completion-stack={
+          visibleToasts.some((t) => t.data?.completionCard) ? "true" : undefined
+        }
         data-slot="toast-viewport"
         style={
           {
@@ -650,6 +673,7 @@ function Toasts({ position }: { position: ToastPosition }) {
                 "data-expanded:data-ending-style:data-[swipe-direction=down]:transform-[translateY(calc(var(--toast-swipe-movement-y)+100%+var(--toast-inset)))]",
               )}
               data-position={position}
+              data-completion-card={toast.data?.completionCard ? "true" : undefined}
               key={toast.id}
               style={
                 {
@@ -670,7 +694,13 @@ function Toasts({ position }: { position: ToastPosition }) {
                 dismissAfterVisibleMs={toast.data?.dismissAfterVisibleMs}
                 toastId={toast.id}
               />
-              <div className={toastCornerDismissClass}>
+              <div
+                className={
+                  toast.data?.completionCard
+                    ? "absolute z-20 -top-1.5 -left-1.5"
+                    : toastCornerDismissClass
+                }
+              >
                 <button
                   aria-label="Dismiss notification"
                   className={toastCornerOrbClass}
@@ -761,7 +791,13 @@ function AnchoredToasts() {
                     </Toast.Content>
                   ) : (
                     <>
-                      <div className={toastCornerDismissClass}>
+                      <div
+                        className={
+                          toast.data?.completionCard
+                            ? "absolute z-20 -top-1.5 -left-1.5"
+                            : toastCornerDismissClass
+                        }
+                      >
                         <button
                           aria-label="Dismiss notification"
                           className={toastCornerOrbClass}

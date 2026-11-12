@@ -1,3 +1,5 @@
+import * as TaskUsageService from "./usage/TaskUsageService.ts";
+import * as ShadowService from "./shadow/ShadowService.ts";
 import * as CanvasService from "./canvas/CanvasService.ts";
 import * as SecretResolver from "@t3tools/secret-provider-core/server/SecretResolver";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -774,6 +776,8 @@ it.effect("shell snapshots omit idle children and older settled threads only on 
 // Build the production RPC layer; unrelated capabilities fail if this test calls them.
 const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(CanvasService.CanvasService)({}),
+  Layer.mock(TaskUsageService.TaskUsageService)({}),
+  Layer.mock(ShadowService.ShadowService)({}),
   Layer.mock(DocumentText.DocumentText)({}),
   Layer.mock(ServerSecretStore.ServerSecretStore)({}),
   Layer.mock(WorkspacePaths.WorkspacePaths)({}),

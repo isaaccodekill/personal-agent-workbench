@@ -119,8 +119,8 @@ function parseField(
       return {
         field: { kind: "boolean" },
         options: [
-          { label: "true", description: "Yes", value: "true" },
-          { label: "false", description: "No", value: "false" },
+          { label: "Yes", description: "Allow this request", value: "true" },
+          { label: "No", description: "Decline this request", value: "false" },
         ],
       };
     case "number":

@@ -169,9 +169,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    default stacks are mirrored in `appearanceFonts.ts`. */
 @theme {
   --font-sans:
-    "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   --font-mono:
-    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+    "Geist Mono Variable", "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono",
+    monospace;
 }
 
 @theme inline {
@@ -192,11 +193,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      (composer context, pills). */
   --inset-shadow-control-highlight: 0 1px rgb(255 255 255 / 16%);
   --inset-shadow-control-pressed: 0 1px rgb(0 0 0 / 8%);
-  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-drawer: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-dismiss: cubic-bezier(0.4, 0, 1, 1);
   /* The composer's elevation: a soft drop pulled in under the surface, shared
      by the composer, its context strip and attached banners. */
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
-  --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  --shadow-composer-dark: 0 8px 24px -12px rgb(0 0 0 / 35%);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -1186,43 +1188,41 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
   @variant dark {
     color-scheme: dark;
-    /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
-       over neutral-950, so cards, popovers, and the composer still lift. Borders and hover
-       states provide separation without milky gray fills. */
-    --background: #000;
-    --surface-raised: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --foreground: var(--color-neutral-100);
-    --card: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --card-foreground: var(--color-neutral-100);
-    --popover: color-mix(in srgb, var(--color-neutral-950) 97%, var(--color-white));
-    --popover-foreground: var(--color-neutral-100);
-    --primary: oklch(0.571 0.21 264);
-    --secondary: --alpha(var(--color-white) / 3%);
-    --secondary-foreground: var(--color-neutral-100);
-    --muted: --alpha(var(--color-white) / 3%);
-    --muted-foreground: var(--color-neutral-400);
-    --accent: --alpha(var(--color-white) / 4%);
-    --accent-foreground: var(--color-neutral-100);
-    /* A user turn sits above the composer tone, level with the selected sidebar row. */
-    --message-surface: color-mix(in srgb, var(--color-neutral-950) 92%, var(--color-white));
+    --background: #181818;
+    --surface-raised: #222222;
+    --foreground: #ececec;
+    --card: #222222;
+    --card-foreground: var(--foreground);
+    --popover: #252525;
+    --popover-foreground: var(--foreground);
+    --primary: #b4a4ed;
+    --primary-foreground: #181321;
+    --ring: #b4a4ed;
+    --secondary: #252525;
+    --secondary-foreground: var(--foreground);
+    --muted: #222222;
+    --muted-foreground: #969696;
+    --accent: #303030;
+    --accent-foreground: var(--foreground);
+    --message-surface: #2a2a2a;
     --error: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
     --error-foreground: var(--color-red-400);
     --tool-error-icon: #fca5a5;
     --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
-    --border: --alpha(var(--color-white) / 8%);
-    --input: --alpha(var(--color-white) / 11%);
+    --border: #303030;
+    --input: #383838;
     --info-foreground: var(--color-blue-400);
     --guest-foreground: var(--color-fuchsia-300);
     --success-foreground: var(--color-emerald-400);
     --warning-foreground: var(--color-amber-400);
     --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
     --update-foreground: var(--color-blue-400);
-    --sidebar: var(--card);
+    --sidebar: #141414;
     --sidebar-control-surface: var(--muted);
     --sidebar-row-hover: var(--accent);
     --sidebar-row-active: var(--accent);
     --sidebar-row-selected: var(--muted);
-    --sidebar-stage-fade: var(--card);
+    --sidebar-stage-fade: var(--sidebar);
     --terminal-cursor: rgb(180 203 255);
     --terminal-selection-background: rgb(180 203 255 / 25%);
   }
@@ -1253,15 +1253,15 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --sidebar-stage-fade: var(--sidebar);
 
   @variant dark {
-    --background: #000;
-    --foreground: #f1f3f7;
-    --card: #000;
+    --background: #141414;
+    --foreground: #ececec;
+    --card: #141414;
     --card-foreground: var(--foreground);
-    --accent: #191a1d;
-    --accent-foreground: #f7f9ff;
-    --muted: #0a0a0a;
-    --muted-foreground: #a3a3a3;
-    --border: rgb(255 255 255 / 8%);
+    --accent: #252525;
+    --accent-foreground: #ececec;
+    --muted: #1e1e1e;
+    --muted-foreground: #969696;
+    --border: #303030;
     --input: rgb(255 255 255 / 18%);
     --sidebar: var(--card);
     --sidebar-foreground: var(--foreground);
@@ -2595,14 +2595,8 @@ code {
 
 /* Finite panel transitions keep motion quiet without repainting idle surfaces. */
 @media (prefers-reduced-motion: no-preference) {
-  [data-slot="sheet-popup"],
-  [data-slot="dialog-popup"],
-  [data-slot="menu-popup"] {
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-    transition-duration: 220ms;
-  }
   .workbench-enter {
-    animation: workbench-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: workbench-enter 200ms var(--ease-drawer) both;
   }
 }
 @keyframes workbench-enter {
@@ -2618,7 +2612,55 @@ code {
 @media (prefers-reduced-motion: reduce) {
   [data-slot="sheet-popup"],
   [data-slot="dialog-popup"],
-  [data-slot="menu-popup"] {
+  [data-slot="menu-popup"],
+  [data-slot="popover-popup"],
+  [data-slot="button"],
+  [data-chat-composer-surface] {
     transition-duration: 0ms;
+  }
+}
+
+[data-chat-composer-surface] {
+  border-radius: 1.25rem;
+  transition-property: background-color, box-shadow;
+  transition-timing-function: var(--ease-drawer);
+}
+
+[data-chat-composer-surface]:focus-within {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ring) 28%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workbench-enter {
+    animation: none;
+  }
+  [data-slot="button"] {
+    scale: 1;
+  }
+}
+
+/* Completion cards share the existing toast queue and accessible dismissal controls. */
+[data-slot="toast-viewport"][data-completion-stack="true"] {
+  max-width: 32rem;
+}
+[data-completion-card="true"] {
+  border-radius: 1.5rem;
+  transition:
+    transform 180ms ease-out,
+    opacity 180ms ease-out;
+}
+[data-completion-card="true"][data-starting-style] {
+  opacity: 0;
+  transform: translateY(-8px);
+}
+[data-completion-card="true"][data-ending-style] {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-completion-card="true"] {
+    transition: none;
+  }
+  [data-completion-card="true"][data-starting-style] {
+    transform: none;
   }
 }

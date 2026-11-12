@@ -3617,6 +3617,17 @@ describe("AcpAdapterV2", () => {
             item.changes[0]?.oldPath === "/workspace/old.ts",
         ),
       );
+      const screenshot = items.findLast(
+        (item) => item.nativeItemRef?.nativeId === "eval-screenshot",
+      );
+      assert.equal(screenshot?.type, "dynamic_tool");
+      assert.equal(screenshot?.title, "Inspecting Calculator");
+      assert.deepEqual(screenshot?.type === "dynamic_tool" ? screenshot.output : undefined, {
+        content: [
+          { type: "text", text: "Calculator screenshot" },
+          { type: "image", mimeType: "image/png", data: "AQID" },
+        ],
+      });
       const read = items.find((item) => item.type === "dynamic_tool" && item.toolName === "Read");
       assert.deepEqual(
         read?.type === "dynamic_tool" ? { title: read.title, input: read.input } : null,

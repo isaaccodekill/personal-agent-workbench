@@ -6,6 +6,24 @@ desktop when the terminal is not focused. Customize `usage.open` in
 
 On mobile, choose **Usage** in the workspace navigation.
 
+## Inspect work and improvement opportunities
+
+On web and desktop, **Overview** keeps the provider-wide history and limits. **Work** shows
+individual requests from saved T3 conversations. Search for a recurring workflow, such as starting
+Docker, then compare its recorded tokens, tool calls, failures, duration, and Shadow reviews.
+Activity categories are suggestions based on request wording; search is more precise.
+
+Expand a request to inspect its tool calls or open its source conversation. **Tools** groups calls
+by tool, and **Shadow** separates review tokens and reported cost. Missing usage is marked as
+unavailable or partial. Tool output size is saved characters, not billed tokens; repeated inputs
+may be intentional. Provider-wide and request totals cover different records and may not match.
+Main-agent dollar cost and individual model-request attribution are not yet available in Work.
+
+**Improvements** flags repeated calls, multiple failures, and large results without running another
+model. Inspect the linked evidence, edit and copy a review brief into your agent chat, or dismiss
+the pattern. Dismissal is saved on this device; **Show dismissed → Restore** brings it back.
+These prompts do not apply skill edits, schedule reviews, or claim validation has run.
+
 ## Understand your usage
 
 **Usage** combines Codex, Claude Code, Grok Build, OpenCode, Antigravity, Pi, Muse Code, and Cursor history
@@ -199,3 +217,7 @@ Use `Ctrl+Shift+1/2/3/4` (`Cmd+Shift+1/2/3/4` on macOS) for the past
 24 hours, 7 days, 30 days, or 90 days. Period shortcuts do nothing on Limits.
 Press `Escape` to return to the previous page. Customize these shortcuts in
 **Settings → Keybindings**.
+
+Work opens with workflow-token and tool-call charts and five requests, ordered by recorded usage. Select a request for saved tool spans and an optional cost calculator using your own USD input/output rates per million tokens. The calculator excludes cache discounts and missing usage and is not a bill. Tool spans are not individual model-request traces; per-tool token costs remain unavailable.
+
+Copy JSON exports the selected request or all matching requests in the chosen period, including IDs, models, tool timestamps, output sizes, usage coverage, Shadow totals, and limitations. Raw tool inputs/outputs are not included. No agent runs when copying or exploring Work.

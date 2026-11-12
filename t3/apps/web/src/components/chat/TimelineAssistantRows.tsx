@@ -1,3 +1,4 @@
+import { CanvasMessageCards } from "../canvas/CanvasMessageCards";
 import { shouldPreserveAssistantLineBreaks } from "@t3tools/shared/markdownPipeline";
 import { type RunId } from "@t3tools/contracts";
 import { canForkProjectedAssistantItem } from "@t3tools/client-runtime/state/thread-workflows";
@@ -61,6 +62,13 @@ export function AssistantTimelineRow({ row }: { row: Extract<TimelineRow, { kind
             />
           </AssistantCitationSource>
         </div>
+        {ctx.threadRef && !row.message.streaming && (
+          <CanvasMessageCards
+            threadRef={ctx.threadRef}
+            messageId={row.projectedItem?.item.id ?? row.message.id}
+            text={messageText}
+          />
+        )}
         {ctx.onOpenTurnDiff ? (
           <AssistantChangedFilesSection
             turnSummary={row.assistantTurnDiffSummary}

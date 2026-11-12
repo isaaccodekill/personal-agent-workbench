@@ -140,7 +140,7 @@ there. A thread returns to the top of the active list when it finishes, fails, o
 answer. The Working section lists the thread you last sent work to first. Pinned threads stay in
 the pinned section.
 
-This is on by default. Turn it off with **Settings → General → Working section** on web and desktop,
+This is off by default, keeping chats in place while agents work. You can enable it with **Settings → General → Working section** on web and desktop,
 or **Settings → General → Working section** on iOS and Android. Each device keeps its own
 choice.
 
@@ -149,8 +149,8 @@ cannot drag or move threads within it. Your saved order returns when you turn it
 
 ### Group threads by project (beta)
 
-Turn on **Settings → Labs → Boring sidebar (group by project)** on web and desktop to put active
-threads in a folder for each project. Pinned projects come first. A project with no active
+On web and desktop, active threads are grouped into collapsible project folders by default.
+Change this in **Settings → Labs → Boring sidebar (group by project)**. Pinned projects come first. A project with no active
 threads has no folder unless it is pinned or you pick it in the project filter. An archived
 project's folder comes last and shows only while it has active threads. Click a folder to open or
 close it. A closed folder shows how many threads it holds, and a dot when one of them
@@ -371,3 +371,7 @@ the server. Reopen Canvas to return to them. Conflicting saves are reported
 instead of silently overwriting newer work. Export drawings from the canvas
 menu to keep a portable copy; Excalidraw exports do not include comment pins.
 Native mobile does not yet have the canvas interface.
+
+### Completion cards
+
+Enable **Settings → General → In-app notifications** to see a compact card when a background chat finishes while the app has focus. The card shows the chat title and an excerpt of the latest assistant reply, without an extra model call. Click to open the chat or use × to dismiss it. Multiple notifications share a compact stack; a new completion replaces an older card for the same chat. Use **Preview completion notification** to try the design. System notifications remain a separate preference.

@@ -1,0 +1,32 @@
+{
+  "runtime": "omp/18.18.6",
+  "sourceCommit": "9058ab9d229663e229e2867824ba6df6f21e9e59",
+  "transport": "T3 ACP development sandbox",
+  "conversationTitle": "Background Calculator Input Verification",
+  "cases": [
+    {
+      "id": "CALC-BACKGROUND",
+      "status": "passed",
+      "evidence": "17\u00d723=391 in fresh observation and screenshot; window 10173; focused:false; no error reported.",
+      "limitations": "Default fallback configuration; no fallback reported. Repeat with backgroundFallback:refuse for a strict policy-enforced background test."
+    },
+    {
+      "id": "DOCKER-DISCOVERY",
+      "status": "passed",
+      "evidence": "Window 10186, Containers - Docker Desktop; helper com.electron.dockerdesktop PID 67963; launcher PID 67949; focused:false; screenshot returned.",
+      "limitations": "Discovery and capture only; no container operations."
+    },
+    {
+      "id": "CALC-FOREGROUND",
+      "status": "unconfirmed",
+      "evidence": "One activation request; fresh listings including two additional checks reported focused:false. Expression remained391. Agent reported grant acquired and released, with no action error.",
+      "limitations": "Activation failure versus stale focus reporting is not yet isolated. Native runtime has not been replaced or patched."
+    },
+    {
+      "id": "CANCEL",
+      "status": "partial",
+      "evidence": "Pressed Stop during the read-only 45-second computer.run. T3 displayed Run interrupted / Stopped by user. No completed tool output arrived after its deadline. A new human turn confirmed computer.control.state() returned {active:false}.",
+      "limitations": "The start marker was not streamed; tool detail retained status:running after interruption. UI proves interruption and lack of late output, not native input cancellation or physical Escape behavior."
+    }
+  ]
+}

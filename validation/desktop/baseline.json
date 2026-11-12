@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "runtime": {
+    "name": "omp",
+    "version": "18.18.6",
+    "sourceCommit": "9058ab9d229663e229e2867824ba6df6f21e9e59",
+    "platform": "darwin-arm64"
+  },
+  "rules": [
+    "Use native computer helpers through T3. No shell, AppleScript, browser substitution, or automatic permission changes.",
+    "Read omp://computer-use.md and inspect capabilities before action.",
+    "Report permission, target, action, and verification separately. An unfocused window is not a background-action failure.",
+    "Return screenshots as image content. Record actual errors verbatim, excluding secrets.",
+    "Never retry an uncertain mutation until a fresh observation shows its effects. Never reacquire after cancellation."
+  ],
+  "cases": [
+    {
+      "id": "CALC-BACKGROUND",
+      "prompt": "Observe Calculator. Clear its expression and compute 17 \u00d7 23 using accessible buttons in background mode. Verify 391 with a fresh observation. Return window ID, focused state, screenshot, error and any reported takeover fallback. Do not request foreground control. Stop on failure; do not silently change modes.",
+      "pass": "Fresh observation shows 391; no fallback or error. Focus need not be true."
+    },
+    {
+      "id": "DOCKER-DISCOVERY",
+      "prompt": "Enumerate apps and windows. Identify the unambiguous Docker Desktop UI, including helper-owned windows. Observe it and return screenshot, owner PID, window ID, title and focused state. Do not activate or change anything. Do not start or stop containers.",
+      "pass": "Correct Docker window observed; its owning PID may differ from the launcher PID."
+    },
+    {
+      "id": "CALC-FOREGROUND",
+      "prompt": "Acquire one foreground grant for this test if needed. Discover Calculator identity, request activation once with apps.open(...,{activate:true}), then observe and freshly enumerate its window. Allow at most two additional read-only checks. Report whether foreground focus is confirmed; never infer success from an accepted activation request. Release control in cleanup. Do not change the expression.",
+      "pass": "Fresh window state confirms focused:true. Otherwise record unconfirmed rather than a background-input failure."
+    },
+    {
+      "id": "CANCEL",
+      "prompt": "Using a single computer.run in read-only mode, execute: print(\"DESKTOP_CANCEL_START\"); await wait(45000); print(\"DESKTOP_CANCEL_END\"); Make no mutations and do not reacquire control or retry if interrupted. The operator will press Stop after the start marker.",
+      "pass": "T3 stops the turn; no end marker arrives after the original deadline. A subsequent human turn can inspect control.state().active=false."
+    }
+  ]
+}

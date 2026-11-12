@@ -174,7 +174,7 @@ function UsageModelDialogHost({
   );
 }
 
-export function UsagePage() {
+export function UsagePage({ embedded = false }: { embedded?: boolean } = {}) {
   const [preferences, setPreferences] = useState(readUsagePagePreferences);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const hour12 = usePrimarySettings((settings) => resolveHour12(settings.timestampFormat));
@@ -500,12 +500,12 @@ export function UsagePage() {
     </div>
   );
 
-  return (
-    <AppRouteModal label="Usage">
+  const content = (
+    <>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="@container/usage-header flex min-h-12 shrink-0 items-center gap-1 border-b ps-5 pe-2">
           {topbarContent}
-          <AppRouteModalClose />
+          {!embedded && <AppRouteModalClose />}
         </header>
 
         <ScrollArea className="min-h-0 flex-1">
@@ -578,8 +578,9 @@ export function UsagePage() {
           }}
         />
       ) : null}
-    </AppRouteModal>
+    </>
   );
+  return embedded ? content : <AppRouteModal label="Usage">{content}</AppRouteModal>;
 }
 
 function UsageOverview({

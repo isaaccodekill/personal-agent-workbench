@@ -121,6 +121,44 @@ function threadShell(projectId: ProjectId, index: number): EnvironmentThreadShel
   });
 }
 
+it("hides the current chat when its project folder is collapsed and restores it on expand", async () => {
+  using stack = new DisposableStack();
+  const previousSettings = getClientSettings();
+  stack.defer(() => __setClientSettingsForTests(previousSettings));
+  __setClientSettingsForTests({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true });
+  const activeProject = project("collapse-current");
+  const current = threadShell(activeProject.id, 99);
+  const routeThreadRef = { environmentId: activeProject.environmentId, threadId: current.id };
+  vi.mocked(useProjects).mockReturnValue([activeProject]);
+  vi.mocked(useQuietThreadShells).mockReturnValue([current]);
+  vi.mocked(useThreadRouteTarget).mockReturnValue({ kind: "server", threadRef: routeThreadRef });
+  vi.mocked(useHandleNewThread).mockReturnValue({
+    activeDraftThread: null,
+    activeThread: null,
+    defaultProjectRef: { environmentId: activeProject.environmentId, projectId: activeProject.id },
+    defaultProjectFallbackReady: true,
+    handleNewThread: vi.fn().mockResolvedValue(null),
+    routeDraftId: null,
+    routeThreadRef,
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Thread 99, collapse-current", exact: true }))
+    .toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "collapse-current", exact: true }));
+  await expect
+    .element(screen.getByRole("button", { name: "Thread 99, collapse-current", exact: true }))
+    .not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /^collapse-current/ }));
+  await expect
+    .element(screen.getByRole("button", { name: "Thread 99, collapse-current", exact: true }))
+    .toBeInTheDocument();
+});
+
 describe("sidebar render isolation", () => {
   // regression: #33100 Cmd+J re-rendered every sidebar row, which took hundreds of ms with many threads
   it("does not re-render thread rows when a quick Mod shortcut opens and focuses the terminal", async () => {

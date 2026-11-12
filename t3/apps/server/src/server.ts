@@ -1,3 +1,6 @@
+import * as TaskUsageService from "./usage/TaskUsageService.ts";
+import * as ShadowReviewer from "./shadow/ShadowReviewer.ts";
+import * as ShadowService from "./shadow/ShadowService.ts";
 import * as CanvasService from "./canvas/CanvasService.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import type { RelayManagedEndpointRuntimeConfig } from "@t3tools/contracts/relay";
@@ -686,7 +689,9 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ReplayMarkers.layer,
   Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
 ).pipe(
+  Layer.provideMerge(TaskUsageService.layer),
   Layer.provideMerge(CanvasService.layer),
+  Layer.provideMerge(ShadowService.layer.pipe(Layer.provide(ShadowReviewer.layer))),
   Layer.provideMerge(layerOrchestrationApplication),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   Layer.provideMerge(Layer.merge(ProjectStore.layer, ThreadSearch.layer)),

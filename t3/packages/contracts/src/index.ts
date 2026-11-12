@@ -75,3 +75,7 @@ export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";
 
 export * from "./canvas.ts";
+
+export * from "./shadow.ts";
+
+export * from "./taskUsage.ts";

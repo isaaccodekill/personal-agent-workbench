@@ -69,11 +69,17 @@ const setup = Effect.gen(function* () {
 });
 
 describe("command permissions", () => {
-  it.effect("requires destination canvas grants for reads and mutations", () =>
+  it.effect("requires destination canvas and shadow grants for reads and mutations", () =>
     Effect.scoped(
       Effect.gen(function* () {
         const registry = yield* setup;
         for (const method of [
+          WS_METHODS.shadowRead,
+          WS_METHODS.shadowSubscribe,
+          WS_METHODS.shadowConfigure,
+          WS_METHODS.shadowReview,
+          WS_METHODS.shadowCancel,
+          WS_METHODS.shadowDismiss,
           WS_METHODS.canvasRead,
           WS_METHODS.canvasSubscribe,
           WS_METHODS.canvasCreate,
@@ -83,7 +89,10 @@ describe("command permissions", () => {
         ]) {
           const permission = createCommandPermissions(runtime, method);
           const scope =
-            method === WS_METHODS.canvasRead || method === WS_METHODS.canvasSubscribe
+            method === WS_METHODS.shadowRead ||
+            method === WS_METHODS.shadowSubscribe ||
+            method === WS_METHODS.canvasRead ||
+            method === WS_METHODS.canvasSubscribe
               ? AuthOrchestrationReadScope
               : AuthOrchestrationOperateScope;
           registry.set(sessions(env), AsyncResult.success(grant(false)));

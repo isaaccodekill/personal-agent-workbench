@@ -878,8 +878,7 @@ function makeToolCallState(
     title !== undefined ||
     kind !== undefined ||
     command !== undefined ||
-    normalizedTitle !== undefined ||
-    textContent !== undefined;
+    normalizedTitle !== undefined;
   const presentation = hasPresentationSeed
     ? deriveToolActivityPresentation({
         itemType: canonicalItemTypeFromAcpToolKind(kind),
@@ -1627,4 +1626,15 @@ export function parseSessionUpdateEvent(params: EffectAcpSchema.SessionNotificat
   }
 
   return { ...(modeId !== undefined ? { modeId } : {}), events };
+}
+
+export function terminalizeInterruptedEvalOutput(output: unknown): unknown {
+  if (!isRecord(output) || !isRecord(output.details) || !Array.isArray(output.details.cells))
+    return output;
+  const cells = output.details.cells.map((cell: unknown) =>
+    isRecord(cell) && (cell.status === "running" || cell.status === "pending")
+      ? { ...cell, status: "interrupted" }
+      : cell,
+  );
+  return { ...output, details: { ...output.details, cells } };
 }

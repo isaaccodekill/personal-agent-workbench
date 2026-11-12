@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type * as EffectAcpSchema from "effect-acp/compat";
 
 import {
+  terminalizeInterruptedEvalOutput,
   decideToolCallUpdateEmission,
   applyAcpAgentTerminalUpdate,
   acpContentBlockDisplayText,
@@ -1614,5 +1615,34 @@ describe("embeddedTerminalIdsFromSessionUpdate", () => {
         },
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("interrupted Eval output", () => {
+  it("ends live cells without rewriting completed cells or dropping images", () => {
+    const output = {
+      content: [{ type: "image", data: "png" }],
+      details: {
+        language: "js",
+        cells: [
+          { status: "running", output: "started" },
+          { status: "completed", output: "done" },
+          { status: "pending" },
+        ],
+      },
+    };
+    expect(terminalizeInterruptedEvalOutput(output)).toEqual({
+      ...output,
+      details: {
+        ...output.details,
+        cells: [
+          { status: "interrupted", output: "started" },
+          { status: "completed", output: "done" },
+          { status: "interrupted" },
+        ],
+      },
+    });
+    expect(output.details.cells[0]?.status).toBe("running");
+    expect(terminalizeInterruptedEvalOutput({ status: "running" })).toEqual({ status: "running" });
   });
 });

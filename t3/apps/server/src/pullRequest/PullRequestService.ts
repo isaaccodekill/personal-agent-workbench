@@ -1307,7 +1307,21 @@ export const make = Effect.gen(function* () {
     const involvement = input.involvement ?? "all";
     const epochAtStart = epochCounter;
     const continuation = yield* decodeCursors(input.cursors);
-    const { supported: projects, unimplemented, viewerRoots } = yield* listWorkspaceProjects(input);
+    const { supported, unimplemented, viewerRoots } = yield* listWorkspaceProjects(input);
+    const projects =
+      involvement === "mentioned"
+        ? supported.filter(({ api }) => api.kind === "github")
+        : supported;
+    const unsupportedMentions =
+      involvement === "mentioned"
+        ? supported
+            .filter(({ api }) => api.kind !== "github")
+            .map(({ project }) => ({
+              projectId: project.id,
+              projectTitle: project.title,
+              message: "Mentioned pull requests are currently supported for GitHub only.",
+            }))
+        : [];
     const projectCounts = new Map<string, number>();
     for (const { host } of projects) {
       projectCounts.set(host, (projectCounts.get(host) ?? 0) + 1);
@@ -1371,7 +1385,7 @@ export const make = Effect.gen(function* () {
         viewers: viewers as PullRequestListResult["viewers"],
         providers,
         entries: [],
-        errors: [],
+        errors: unsupportedMentions,
         truncated: false,
         nextCursors: {},
       };
@@ -1612,7 +1626,7 @@ export const make = Effect.gen(function* () {
       viewers: viewers as PullRequestListResult["viewers"],
       providers,
       entries,
-      errors: [...unreadable, ...batches.flatMap((batch) => batch.errors)],
+      errors: [...unsupportedMentions, ...unreadable, ...batches.flatMap((batch) => batch.errors)],
       truncated: batches.some((batch) => batch.truncated),
       nextCursors,
     };

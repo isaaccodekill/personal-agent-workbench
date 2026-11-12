@@ -421,7 +421,9 @@ function normalizeSessionUpdate(
         },
       } as AcpSchema.SessionNotification;
     }
+    case "tool_call":
     case "tool_call_update": {
+      // Some v2 agents still emit the v1 start event before v2 partial updates.
       const known = update as Extract<
         AcpSchemaV2.SessionUpdate,
         { readonly sessionUpdate: "tool_call_update" }

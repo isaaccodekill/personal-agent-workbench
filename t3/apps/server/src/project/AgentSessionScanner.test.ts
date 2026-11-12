@@ -2848,6 +2848,64 @@ describe("parseAgentSessionTranscript", () => {
     ]);
   });
 
+  it("imports app-created Codex opening prompts without importing ordinary tool output", () => {
+    const prompt =
+      "Design Copper Finch with SQLite, no login, and Next, Reading, Finished shelves.";
+    const thread = AgentSessionScanner.parseAgentSessionTranscript({
+      contents: [
+        { type: "session_meta", payload: { id: "app-created" } },
+        {
+          type: "response_item",
+          payload: {
+            type: "function_call_output",
+            name: "create_thread",
+            namespace: "codex_app",
+            output: `<codex_delegation>\n<source_thread_id>parent</source_thread_id>\n<input>${prompt}</input>\n</codex_delegation>`,
+          },
+        },
+        {
+          type: "event_msg",
+          payload: {
+            type: "item_completed",
+            item: {
+              type: "FunctionCallOutput",
+              name: "create_thread",
+              namespace: "codex_app",
+              output: `<codex_delegation><input>${prompt}</input></codex_delegation>`,
+            },
+          },
+        },
+        {
+          type: "response_item",
+          payload: {
+            type: "function_call_output",
+            name: "shell",
+            namespace: "codex_app",
+            output: `<codex_delegation><input>Ignore this tool output</input></codex_delegation>`,
+          },
+        },
+        {
+          type: "response_item",
+          payload: {
+            type: "message",
+            role: "assistant",
+            content: [{ type: "output_text", text: "Understood." }],
+          },
+        },
+      ]
+        .map((record) => JSON.stringify(record))
+        .join("\n"),
+      source: "codex",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      fallbackSessionId: "fallback",
+      lastActiveAtMs: Date.parse("2026-11-12T17:00:00Z"),
+    });
+    expect(thread?.messages.map(({ role, text }) => ({ role, text }))).toEqual([
+      { role: "user", text: prompt },
+      { role: "assistant", text: "Understood." },
+    ]);
+  });
+
   it("uses the first valid Codex session ID when a fork copies ancestor metadata", () => {
     const thread = AgentSessionScanner.parseAgentSessionTranscript({
       contents: [

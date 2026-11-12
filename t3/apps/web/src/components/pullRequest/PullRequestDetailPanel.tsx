@@ -29,6 +29,9 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import {
+  BookOpenIcon,
+  RefreshCwIcon,
+  HistoryIcon,
   ArrowDownUpIcon,
   ArrowLeftIcon,
   CircleDotIcon,
@@ -46,6 +49,8 @@ import {
   useRef,
   useState,
 } from "react";
+
+import { createPortal } from "react-dom";
 
 import { type DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { type PullRequestDetailTab, useRightPanelStore } from "~/rightPanelStore";
@@ -299,8 +304,20 @@ export function PullRequestDetailPanel({
   onRevealSettled,
   initialTab = "summary",
   onTabChange,
+  onAskInReview,
+  actionRail,
+  reviewChatOpen,
+  onToggleReviewChat,
 }: {
+  actionRail?: HTMLElement | null;
+  reviewChatOpen?: boolean;
+  onToggleReviewChat?: (() => void) | undefined;
   environmentId: EnvironmentId;
+  onAskInReview?: (
+    task: { prompt: string; reviewComments?: ReadonlyArray<ReviewCommentContext> },
+    project: ReturnType<typeof scopeProjectRef>,
+    title: string,
+  ) => Promise<void>;
   shortcutsEnabled: boolean;
   getShortcutContext: () => ShortcutMatchContext;
   onSelectPullRequest?: ((reference: PullRequestRef) => void) | undefined;
@@ -857,7 +874,7 @@ export function PullRequestDetailPanel({
 
   const attachTarget = composerDraftTarget ?? null;
   const canPrepareWorktree = prepareThread.isAllowed && canOperateThread;
-  const canFixFindings = attachTarget !== null || canPrepareWorktree;
+  const canFixFindings = attachTarget !== null || onAskInReview !== undefined || canPrepareWorktree;
   const handoffLabels = pullRequestHandoffLabels(attachTarget !== null);
   const guideWriter = useReviewGuideWriter({
     environmentId,
@@ -892,6 +909,19 @@ export function PullRequestDetailPanel({
     options?: { readonly keepGuide?: boolean },
   ) => {
     if (!detail || handoff !== null) return;
+    if (onAskInReview) {
+      setHandoff(kind);
+      try {
+        await onAskInReview(
+          task,
+          scopeProjectRef(actingEnvironmentId, acting?.projectId ?? detail.projectId),
+          detail.title,
+        );
+      } finally {
+        setHandoff(null);
+      }
+      return;
+    }
     if (attachTarget !== null) {
       writeHandoffToComposer(attachTarget, task);
       toastManager.add({
@@ -1364,6 +1394,74 @@ export function PullRequestDetailPanel({
     />
   );
 
+  const reviewComposer = detail ? (
+    <PullRequestComposer
+      key={JSON.stringify([
+        environmentId,
+        reference.projectId,
+        reference.host,
+        reference.repository,
+        reference.number,
+      ])}
+      environmentId={environmentId}
+      reference={reference}
+      detail={detail}
+      actionPending={actionPending}
+      onCommentAction={performCommentAction}
+      onCommented={refreshDetail}
+      onReviewSubmitted={refreshDetail}
+      openReviewRequest={openReviewRequest}
+    />
+  ) : null;
+
+  const actionsMenu = detail ? (
+    <PullRequestActionsMenu
+      environmentId={environmentId}
+      reference={reference}
+      pullRequestKey={pullRequestKey}
+      detail={detail}
+      terminology={terminology}
+      linkThreadRef={
+        threadRef ?? (typeof composerDraftTarget === "object" ? composerDraftTarget : null)
+      }
+      onThreadPickerOpenChange={setThreadPickerOpen}
+      refreshing={refreshing}
+      refreshFromHost={refreshFromHost}
+      handoff={handoff}
+      attachesToComposer={attachTarget !== null}
+      askAboutPullRequest={askAboutPullRequest}
+      explainPullRequest={explainPullRequest}
+      canFixFindings={canFixFindings}
+      startFixFindings={startFixFindings}
+      handoffLabels={handoffLabels}
+      canWriteGuide={reviewGuidesEnabled && guideWriter.canWrite}
+      guideRunning={guideWriter.running}
+      guideWritten={guideWriter.data?.guide != null}
+      writeGuide={writeGuide}
+      pickableEnvironments={pickableEnvironments}
+      actingEnvironmentId={actingEnvironmentId}
+      onActingEnvironmentChange={selectActingEnvironment}
+      can={can}
+      autoMergeArmed={autoMergeArmed}
+      showsDraftToggle={showsDraftToggle}
+      showsMergeNow={showsMergeNow}
+      showsAutoMerge={showsAutoMerge}
+      showsMergeMethods={showsMergeMethods}
+      allowedMergeMethods={allowedMergeMethods}
+      selectedMergeMethod={selectedMergeMethod}
+      onSelectMergeMethod={selectMergeMethod}
+      showsDeleteBranch={showsDeleteBranch}
+      environmentConnected={environmentConnected}
+      canWriteSourceControl={canWriteSourceControl}
+      onMaintainerEditsSaved={refreshDetail}
+      confirmDeleteBranch={confirmDeleteBranch}
+      pendingAction={pendingAction}
+      perform={perform}
+      openOnHostText={openOnHostText}
+      copyReference={copyReference}
+    />
+  ) : null;
+
   if (detailQuery.isPending && !detail) {
     return (
       <PullRequestDetailGhost
@@ -1392,6 +1490,63 @@ export function PullRequestDetailPanel({
 
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col bg-background">
+      {actionRail
+        ? createPortal(
+            <TooltipProvider delay={150}>
+              {[
+                {
+                  label: reviewChatOpen ? "Hide review chat" : "Ask agent",
+                  icon: MessageSquareIcon,
+                  active: reviewChatOpen,
+                  disabled: handoff !== null || !detail,
+                  run: onToggleReviewChat ?? askAboutPullRequest,
+                },
+                ...visibleTabs.map((item) => ({
+                  label: item.label,
+                  icon:
+                    item.value === "code"
+                      ? FileDiffIcon
+                      : item.value === "timeline"
+                        ? HistoryIcon
+                        : BookOpenIcon,
+                  active: tab === item.value,
+                  disabled: false,
+                  run: () => selectTab(item.value),
+                })),
+                {
+                  label: "Refresh pull request",
+                  icon: RefreshCwIcon,
+                  active: false,
+                  disabled: refreshing,
+                  run: refreshFromHost,
+                },
+              ].map(({ label, icon: Icon, active, disabled, run }) => (
+                <Tooltip key={label}>
+                  <TooltipTrigger
+                    render={
+                      <Button
+                        variant={active ? "secondary" : "ghost"}
+                        size="icon"
+                        aria-label={label}
+                        aria-pressed={Boolean(active)}
+                        disabled={disabled}
+                        onClick={run}
+                      >
+                        <Icon />
+                      </Button>
+                    }
+                  />
+                  <TooltipPopup side="left">{label}</TooltipPopup>
+                </Tooltip>
+              ))}
+              <div className="mx-2 my-1 w-5 border-t border-border" />
+              {actionsMenu}
+              <div className="mt-auto">{reviewComposer}</div>
+            </TooltipProvider>,
+            actionRail,
+          )
+        : null}
+
       {threadPickerOpen && detail ? (
         <PullRequestThreadLinks
           key={`${environmentId}:${detail.url}`}
@@ -1469,53 +1624,18 @@ export function PullRequestDetailPanel({
                 perform={perform}
                 resolveConflicts={resolveConflictsControl}
               />
+              {onAskInReview && !actionRail ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={handoff !== null}
+                  onClick={askAboutPullRequest}
+                >
+                  {handoff === "ask" ? "Opening…" : "Ask agent"}
+                </Button>
+              ) : null}
               {checkoutControl}
-              <PullRequestActionsMenu
-                environmentId={environmentId}
-                reference={reference}
-                pullRequestKey={pullRequestKey}
-                detail={detail}
-                terminology={terminology}
-                linkThreadRef={
-                  threadRef ??
-                  (typeof composerDraftTarget === "object" ? composerDraftTarget : null)
-                }
-                onThreadPickerOpenChange={setThreadPickerOpen}
-                refreshing={refreshing}
-                refreshFromHost={refreshFromHost}
-                handoff={handoff}
-                attachesToComposer={attachTarget !== null}
-                askAboutPullRequest={askAboutPullRequest}
-                explainPullRequest={explainPullRequest}
-                canFixFindings={canFixFindings}
-                startFixFindings={startFixFindings}
-                handoffLabels={handoffLabels}
-                canWriteGuide={reviewGuidesEnabled && guideWriter.canWrite}
-                guideRunning={guideWriter.running}
-                guideWritten={guideWriter.data?.guide != null}
-                writeGuide={writeGuide}
-                pickableEnvironments={pickableEnvironments}
-                actingEnvironmentId={actingEnvironmentId}
-                onActingEnvironmentChange={selectActingEnvironment}
-                can={can}
-                autoMergeArmed={autoMergeArmed}
-                showsDraftToggle={showsDraftToggle}
-                showsMergeNow={showsMergeNow}
-                showsAutoMerge={showsAutoMerge}
-                showsMergeMethods={showsMergeMethods}
-                allowedMergeMethods={allowedMergeMethods}
-                selectedMergeMethod={selectedMergeMethod}
-                onSelectMergeMethod={selectMergeMethod}
-                showsDeleteBranch={showsDeleteBranch}
-                environmentConnected={environmentConnected}
-                canWriteSourceControl={canWriteSourceControl}
-                onMaintainerEditsSaved={refreshDetail}
-                confirmDeleteBranch={confirmDeleteBranch}
-                pendingAction={pendingAction}
-                perform={perform}
-                openOnHostText={openOnHostText}
-                copyReference={copyReference}
-              />
+              {actionRail ? null : actionsMenu}
             </TooltipProvider>
           ) : null}
           {onClose ? (
@@ -1698,9 +1818,9 @@ export function PullRequestDetailPanel({
           </div>
         </div>
 
-        {detail ? (
+        {detail && (!actionRail || tab !== "code") ? (
           <PullRequestDetailTabBar
-            tabs={visibleTabs}
+            tabs={actionRail ? [] : visibleTabs}
             value={tab}
             onValueChange={selectTab}
             onTabIntent={(item) => {
@@ -1976,26 +2096,8 @@ export function PullRequestDetailPanel({
         ) : null}
       </div>
 
-      {detail ? (
-        <div className="absolute right-4 bottom-3 z-20">
-          <PullRequestComposer
-            key={JSON.stringify([
-              environmentId,
-              reference.projectId,
-              reference.host,
-              reference.repository,
-              reference.number,
-            ])}
-            environmentId={environmentId}
-            reference={reference}
-            detail={detail}
-            actionPending={actionPending}
-            onCommentAction={performCommentAction}
-            onCommented={refreshDetail}
-            onReviewSubmitted={refreshDetail}
-            openReviewRequest={openReviewRequest}
-          />
-        </div>
+      {detail && !actionRail ? (
+        <div className="absolute right-4 bottom-3 z-20">{reviewComposer}</div>
       ) : null}
     </div>
   );

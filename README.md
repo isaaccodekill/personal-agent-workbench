@@ -158,7 +158,11 @@ A local process cannot continue computing while the laptop is asleep or powered 
 
 ## Browser and computer use
 
-The desired harness should support browser and desktop interaction. OMP documents browser/computer capabilities, but exposing them through our chosen integration and handling host permissions need separate validation. Our use of computer automation to test T3 does not establish that those capabilities are already wired into our OMP setup.
+OMP browser and native computer tools have been exercised through T3 in the development sandbox. Eval tool events retain their titles and image outputs, screenshot previews open in chat, and new conversations stream without a refresh. Boolean foreground-control requests have readable Yes/No choices.
+
+The project-local `.omp/skills/desktop-use/SKILL.md` guides native desktop tasks: prefer background interaction, retain one foreground grant for a continuous task, release on completion or interruption, and verify the selected window. Other projects need this skill installed separately; computer access and host permissions remain explicit requirements.
+
+Desktop validation (2026-11-12, OMP 18.18.6 on macOS): background Calculator input computed `17 × 23 = 391` with a fresh screenshot while `focused: false`; this is expected for background work. Docker discovery found the helper-owned window independently of its launcher. The [patched runtime](runtime/omp/README.md) now uses live focus reporting and verified activation; a live Calculator test returned `verified` and a fresh `focused: true`. Its `computer.interact` helper manages single control presses or activation and returns permission, target, readiness, delivery, and verification separately. The skill now distinguishes permissions, targeting, delivery, and result verification. No container start/stop actions were tested. See [the repeatable desktop checks](validation/desktop/README.md) and [runtime/source baseline](validation/desktop/baseline.json).
 
 ## Roadmap
 

@@ -1,3 +1,4 @@
+import { DEFAULT_SHADOW_REVIEW_SKILL } from "./shadow.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
@@ -514,7 +515,7 @@ export const ClientSettingsSchema = Schema.Struct({
   ),
   proactivePanelsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   showSkillsInSlashMenu: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  boringSidebarEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   boringSidebarMultilineRows: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -531,7 +532,9 @@ export const ClientSettingsSchema = Schema.Struct({
   threadDetailsItems: Schema.Record(Schema.String, Schema.Boolean).pipe(
     Schema.withDecodingDefault(Effect.succeed({})),
   ),
-  sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  sidebarWorkingShelfEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
   ),
@@ -1505,6 +1508,15 @@ export const ServerSettings = Schema.Struct({
       }),
     ),
   ),
+  shadowReviewSkill: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_SHADOW_REVIEW_SKILL)),
+  ),
+  shadowReviewModel: TrimmedString.pipe(
+    Schema.withDecodingDefault(Effect.succeed("openai-codex/gpt-6-luna")),
+  ),
+  shadowReviewBudget: Schema.Number.check(Schema.isBetween({ minimum: 0.05, maximum: 20 })).pipe(
+    Schema.withDecodingDefault(Effect.succeed(1)),
+  ),
   threadTitleInstructions: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   branchNamingMode: BranchNamingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("static" as const)),
@@ -1888,6 +1900,15 @@ export const ServerSettingsPatch = Schema.Struct({
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),
   ghqCloneLayout: Schema.optionalKey(Schema.Boolean),
   textGenerationModelSelection: Schema.optionalKey(ModelSelectionPatch),
+  shadowReviewSkill: Schema.optionalKey(
+    TrimmedString.check(Schema.isMinLength(1), Schema.isMaxLength(12000)),
+  ),
+  shadowReviewModel: Schema.optionalKey(
+    TrimmedString.check(Schema.isMinLength(1), Schema.isMaxLength(200)),
+  ),
+  shadowReviewBudget: Schema.optionalKey(
+    Schema.Number.check(Schema.isBetween({ minimum: 0.05, maximum: 20 })),
+  ),
   threadTitleInstructions: Schema.optionalKey(TrimmedString),
   branchNamingMode: Schema.optionalKey(BranchNamingMode),
   branchNamePrefix: Schema.optionalKey(TrimmedString),

@@ -1,8 +1,29 @@
 import { assert, describe, it } from "@effect/vitest";
 
+import { OrchestrationV2UserInputQuestion } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
 import { parseElicitationForm } from "./elicitationForm.ts";
 
 describe("parseElicitationForm", () => {
+  it("shows readable confirmation labels while sending boolean answers", () => {
+    const form = parseElicitationForm(
+      {
+        type: "object",
+        properties: { value: { type: "boolean" } },
+        required: ["value"],
+      },
+      "Allow foreground computer control?",
+    );
+    assert.deepEqual(
+      form?.questions[0]?.options.map(({ label }) => label),
+      ["Yes", "No"],
+    );
+    assert.isTrue(form?.questions.every(Schema.is(OrchestrationV2UserInputQuestion)));
+    assert.deepEqual(form?.content({ value: "true" }), { value: true });
+    assert.deepEqual(form?.content({ value: "false" }), { value: false });
+    assert.isUndefined(form?.content({ value: "yes" }));
+  });
   for (const type of ["string", "array"] as const) {
     it.each([
       { values: [" padded ", "", "plain"], labels: ["padded", '""', "plain"] },
