@@ -72,3 +72,31 @@ it("keeps sequence messages on their lifelines instead of binding to participant
   }
   expect(new Set(arrows.map((arrow) => arrow.y)).size).toBe(3);
 });
+
+it("targets a UML class rather than its whole image and follows it after replacement", async () => {
+  const { convertToExcalidrawElements } = await import("@excalidraw/excalidraw");
+  const { canvasFocusTargets, resolveCanvasFocus, focusedMermaidSource } = await import("./focus");
+  const source =
+    "classDiagram\n class Vehicle {\n +make: String\n }\n class Company\n Company --> Vehicle";
+  const parsed = await renderMermaid(source);
+  const elements = convertToExcalidrawElements(parsed.elements).map((e) => ({
+    ...e,
+    customData: { canvasSourceId: "cars" },
+  }));
+  const board = { ...emptyBoard, elements, files: parsed.files ?? {} };
+  const vehicle = canvasFocusTargets(board).find((t) => t.label === "Vehicle")!;
+  expect(vehicle).toBeDefined();
+  expect(focusedMermaidSource(source, "Vehicle")).toBe(
+    "classDiagram\nclass Vehicle {\n +make: String\n }",
+  );
+  expect(vehicle.width).toBeLessThan(elements[0]!.width);
+  const pin = { x: vehicle.x + vehicle.width + 8, y: vehicle.y + vehicle.height / 2 };
+  expect(resolveCanvasFocus(board, pin).label).toBe("Vehicle");
+  const moved = {
+    ...board,
+    elements: elements.map((e) => ({ ...e, id: "replacement", x: e.x + 500 })),
+  };
+  expect(resolveCanvasFocus(moved, { ...pin, focus: vehicle }).label).toBe("Vehicle");
+  expect(resolveCanvasFocus(moved, { ...pin, focus: vehicle }).x).toBe(vehicle.x + 500);
+  expect(JSON.parse(canvasContext(board, pin)).focus.label).toBe("Vehicle");
+});

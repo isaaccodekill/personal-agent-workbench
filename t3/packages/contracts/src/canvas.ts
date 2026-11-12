@@ -24,11 +24,17 @@ export const CanvasCommentRecord = Schema.Struct({
   role: Schema.optional(Schema.Literals(["user", "agent"])),
   createdAt: Schema.Number,
 });
+export const CanvasFocusTarget = Schema.Struct({
+  elementId: Schema.String,
+  diagramId: Schema.optional(Schema.String),
+  label: Schema.String,
+});
 export const CanvasPinRecord = Schema.Struct({
   id: Schema.String,
   x: Schema.Number,
   y: Schema.Number,
   threadId: Schema.optional(ThreadId),
+  focus: Schema.optional(CanvasFocusTarget),
   comments: Schema.Array(CanvasCommentRecord),
 });
 export const CanvasDocument = Schema.Struct({

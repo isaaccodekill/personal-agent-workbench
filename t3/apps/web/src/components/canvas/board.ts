@@ -1,6 +1,7 @@
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFiles } from "@excalidraw/excalidraw/types";
-import type { ThreadId } from "@t3tools/contracts";
+import { resolveCanvasFocus } from "./focus";
+import type { CanvasFocusTarget, ThreadId } from "@t3tools/contracts";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { resolveStorage } from "../../lib/storage";
@@ -10,6 +11,7 @@ export interface CanvasPin {
   x: number;
   y: number;
   threadId?: ThreadId | undefined;
+  focus?: typeof CanvasFocusTarget.Type | undefined;
   comments: {
     id: string;
     text: string;
@@ -57,7 +59,7 @@ export const useBoardStore = create<BoardStore>()(
   ),
 );
 
-export function canvasContext(board: CanvasBoard, pin: Pick<CanvasPin, "x" | "y">) {
+export function canvasContext(board: CanvasBoard, pin: Pick<CanvasPin, "x" | "y" | "focus">) {
   const elements = board.elements.filter((e) => !e.isDeleted);
   const nearby = [...elements]
     .sort(
@@ -67,6 +69,7 @@ export function canvasContext(board: CanvasBoard, pin: Pick<CanvasPin, "x" | "y"
     )
     .slice(0, 24);
   return JSON.stringify({
+    focus: resolveCanvasFocus(board, pin),
     location: { x: pin.x, y: pin.y },
     nearbyElements: nearby.map((e) => ({
       id: e.id,

@@ -1,3 +1,4 @@
+import { resolveCanvasFocus, focusedMermaidSource, type CanvasFocus } from "../canvas/focus";
 import { useAtomValue } from "@effect/atom-react";
 import { canvasEnvironment } from "../../state/canvas";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -163,6 +164,31 @@ export default function DiagramCanvasPanel({
       }
     }, 400);
   };
+  const pin = board.pins.find((p) => p.id === selectedPin);
+  const focused = pin ? resolveCanvasFocus(board, pin) : null;
+  const focusedPreview =
+    proposal && focused && focused.diagramId === proposal.targetId
+      ? focusedMermaidSource(proposal.source, focused.label)
+      : null;
+  const focusView = (target: CanvasFocus | null = focused) => {
+    if (!api || !target) return;
+    const zoom = Math.min(
+      1.5,
+      Math.max(0.25, (size.width > 700 ? size.width - 410 : size.width - 40) / (target.width + 80)),
+      (size.height - 160) / (target.height + 80),
+    );
+    api.updateScene({
+      appState: {
+        zoom: { value: zoom as AppState["zoom"]["value"] },
+        scrollX:
+          (size.width > 700 ? (size.width - 380) / 2 : size.width / 2) / zoom -
+          target.x -
+          target.width / 2,
+        scrollY: size.height / 2 / zoom - target.y - target.height / 2,
+      },
+      captureUpdate: CaptureUpdateAction.NEVER,
+    });
+  };
   const renderDiagramOnCanvas = async (
     kind: "mermaid" | "excalidraw",
     value: string,
@@ -217,14 +243,30 @@ export default function DiagramCanvasPanel({
       });
       api.scrollToContent(shifted, { fitToContent: true });
       const saved = useBoardStore.getState().boards[key] ?? emptyBoard;
-      useBoardStore.getState().save(key, {
+      const nextBoard = {
+        ...saved,
         elements: [...existing, ...shifted],
         files: { ...api.getFiles(), ...files },
         sources: [
           ...saved.sources.filter((s) => s.id !== sourceId),
           { id: sourceId, source: value },
         ],
+      };
+      nextBoard.pins = saved.pins.map((p) => {
+        if (p.focus?.diagramId !== sourceId) return p;
+        const before = resolveCanvasFocus(saved, p),
+          after = resolveCanvasFocus(nextBoard, p);
+        if (!before.elementId || !after.elementId) return p;
+        return {
+          ...p,
+          x: after.x + ((p.x - before.x) / before.width) * after.width,
+          y: after.y + ((p.y - before.y) / before.height) * after.height,
+          focus: { ...p.focus, elementId: after.elementId },
+        };
       });
+      useBoardStore.getState().save(key, nextBoard);
+      const selected = nextBoard.pins.find((p) => p.id === selectedPin);
+      if (targetId && selected) focusView(resolveCanvasFocus(nextBoard, selected));
       setImportOpen(false);
       setNotice("");
     };
@@ -327,13 +369,19 @@ export default function DiagramCanvasPanel({
     attempted.current.add(proposal.id);
     void applyProposal();
   }, [api, proposal, applyProposal]);
-  const pin = board.pins.find((p) => p.id === selectedPin);
   const openPin = (x: number, y: number) => {
     const created: CanvasPin = { id: randomUUID(), x, y, comments: [] };
     if (api)
       useBoardStore
         .getState()
         .save(key, { elements: api.getSceneElements(), files: api.getFiles() });
+    const target = resolveCanvasFocus(useBoardStore.getState().boards[key] ?? emptyBoard, created);
+    if (target.elementId)
+      created.focus = {
+        elementId: target.elementId,
+        diagramId: target.diagramId,
+        label: target.label,
+      };
     useBoardStore.getState().savePin(key, created);
     setSelectedPin(created.id);
     setCommentMode(false);
@@ -436,6 +484,20 @@ export default function DiagramCanvasPanel({
           <span>Click anywhere to start a conversation · Esc to cancel</span>
         </button>
       )}
+      {focused && (
+        <div
+          className={styles["canvas-focus-highlight"]}
+          aria-label={`Focused area: ${focused.label}`}
+          style={{
+            left: (focused.x + viewport.x) * viewport.zoom - 8,
+            top: (focused.y + viewport.y) * viewport.zoom - 8,
+            width: focused.width * viewport.zoom + 16,
+            height: focused.height * viewport.zoom + 16,
+          }}
+        >
+          <span>{focused.label}</span>
+        </div>
+      )}
       {board.pins.map((p, index) => (
         <button
           key={p.id}
@@ -468,6 +530,17 @@ export default function DiagramCanvasPanel({
             pin={pin}
             parentRef={threadRef}
             onClose={() => setSelectedPin(null)}
+            onFocus={() => focusView()}
+            onReview={(id) => {
+              const state = useCanvasWorkflow.getState();
+              const proposals = state.turns[key]?.proposals ?? [];
+              state.patch(key, {
+                proposals: [
+                  ...proposals.filter((p) => p.id === id),
+                  ...proposals.filter((p) => p.id !== id),
+                ],
+              });
+            }}
             onDiagram={async (kind, value) => {
               const closest = [...board.elements]
                 .filter((e) => !e.isDeleted && e.customData?.canvasSourceId)
@@ -542,7 +615,9 @@ export default function DiagramCanvasPanel({
       {proposal?.targetId && !proposal.serverDiagramId && (
         <section className={styles["canvas-import"]} aria-label="Review diagram update">
           <header>
-            <strong>Proposed diagram update</strong>
+            <strong>
+              {focusedPreview ? `Update ${focused?.label}` : "Proposed diagram update"}
+            </strong>
             <button aria-label="Dismiss diagram update" onClick={() => dismissProposal()}>
               <XIcon size={18} />
             </button>
@@ -560,7 +635,7 @@ export default function DiagramCanvasPanel({
                 }
               >
                 <Suspense fallback={<p>Rendering preview…</p>}>
-                  <MermaidDiagram source={proposal.source} onExpand={() => {}} />
+                  <MermaidDiagram source={focusedPreview ?? proposal.source} onExpand={() => {}} />
                 </Suspense>
               </RenderErrorBoundary>
             ) : (

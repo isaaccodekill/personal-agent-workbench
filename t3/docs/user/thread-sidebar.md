@@ -348,7 +348,10 @@ chip to ask an unrelated question.
 
 Use the floating comment button, then click anywhere to pin a discussion.
 Mention **@agent** to explain or improve that area using the main conversation's
-provider and context. Replies appear inside the comment bubble. Start the main
+provider and context. The highlighted target and **Focus** label show which part
+the agent will edit; choose Focus to center it. Replies appear inside the comment
+bubble. Activity shows elapsed time, completed tool steps, approval needs, and
+connection problems. Use **Stop request** to interrupt a slow turn. Start the main
 conversation before using @agent. Open the full discussion for tool approvals,
 questions, or interruption controls.
 
