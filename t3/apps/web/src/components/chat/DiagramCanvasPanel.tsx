@@ -6,11 +6,11 @@ import {
   getSceneVersion,
   CaptureUpdateAction,
 } from "@excalidraw/excalidraw";
-import type { ExcalidrawImperativeAPI, BinaryFiles } from "@excalidraw/excalidraw/types";
+import type { ExcalidrawImperativeAPI, BinaryFiles, AppState } from "@excalidraw/excalidraw/types";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import { observeResize } from "../../lib/observeResize";
 import { useEffect, useRef, useState } from "react";
-import { MessageCircleIcon, PlusIcon, XIcon, BotIcon } from "lucide-react";
+import { MessageCircleIcon, PlusIcon, XIcon, BotIcon, ScanIcon } from "lucide-react";
 import type { DraftId } from "../../composerDraftStore";
 import { randomUUID } from "../../lib/utils";
 import { useTheme } from "../../hooks/useTheme";
@@ -21,6 +21,9 @@ import { CanvasComment } from "../canvas/CanvasComment";
 import { diagramBlocks, emptyBoard, useBoardStore, type CanvasPin } from "../canvas/board";
 import "@excalidraw/excalidraw/index.css";
 import styles from "../canvas/canvas.module.css";
+
+// Panel layout changes remount the editor; retain the camera without writing the board on every pan.
+const canvasViews = new Map<string, Pick<AppState, "scrollX" | "scrollY" | "zoom">>();
 
 export default function DiagramCanvasPanel({
   threadRef,
@@ -39,7 +42,10 @@ export default function DiagramCanvasPanel({
   const [format, setFormat] = useState<"mermaid" | "excalidraw">("mermaid");
   const [notice, setNotice] = useState("");
   const [rendering, setRendering] = useState(false);
-  const [viewport, setViewport] = useState({ x: 0, y: 0, zoom: 1 });
+  const [viewport, setViewport] = useState(() => {
+    const saved = canvasViews.get(key);
+    return { x: saved?.scrollX ?? 0, y: saved?.scrollY ?? 0, zoom: saved?.zoom.value ?? 1 };
+  });
   const host = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 800, height: 700 });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observe the canvas viewport to keep comment bubbles inside it
@@ -107,8 +113,9 @@ export default function DiagramCanvasPanel({
         viewBackgroundColor: resolvedTheme === "dark" ? "#212121" : "#f7f7f5",
         currentItemFontFamily: 2,
         currentItemRoughness: 0,
+        ...canvasViews.get(key),
       },
-      scrollToContent: true,
+      scrollToContent: !canvasViews.has(key),
     };
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- flush pending scene persistence when the canvas unmounts
@@ -201,8 +208,21 @@ export default function DiagramCanvasPanel({
         initialData={initial}
         theme={resolvedTheme}
         name="Workbench canvas"
-        onChange={(elements, _state, files) => persistScene(elements, files)}
-        onScrollChange={(x, y, zoom) => setViewport({ x, y, zoom: zoom.value })}
+        onChange={(elements, state, files) => {
+          persistScene(elements, files);
+          canvasViews.set(key, {
+            scrollX: state.scrollX,
+            scrollY: state.scrollY,
+            zoom: state.zoom,
+          });
+          setViewport((previous) =>
+            previous.x === state.scrollX &&
+            previous.y === state.scrollY &&
+            previous.zoom === state.zoom.value
+              ? previous
+              : { x: state.scrollX, y: state.scrollY, zoom: state.zoom.value },
+          );
+        }}
         UIOptions={{
           canvasActions: {
             export: { saveFileToDisk: true },
@@ -213,6 +233,12 @@ export default function DiagramCanvasPanel({
         }}
       />
       <div className={styles["canvas-tools"]}>
+        <button
+          aria-label="Fit diagram to view"
+          onClick={() => api?.scrollToContent(undefined, { fitToContent: true })}
+        >
+          <ScanIcon size={18} />
+        </button>
         <button aria-label="Add a diagram" onClick={() => setImportOpen(!importOpen)}>
           <PlusIcon size={18} />
         </button>
@@ -247,10 +273,10 @@ export default function DiagramCanvasPanel({
             if (e.key === "Escape") setCommentMode(false);
           }}
           onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect();
+            const box = host.current!.getBoundingClientRect();
             openPin(
               (e.clientX - box.left) / viewport.zoom - viewport.x,
-              (e.clientY - box.top + 60) / viewport.zoom - viewport.y,
+              (e.clientY - box.top) / viewport.zoom - viewport.y,
             );
           }}
         >
@@ -276,7 +302,11 @@ export default function DiagramCanvasPanel({
           className={styles["canvas-comment-position"]}
           style={{
             left: Math.max(12, Math.min(pinX + 40, size.width - 372)),
-            top: Math.max(64, Math.min(pinY - 20, size.height - 430)),
+            top: Math.max(12, Math.min(pinY - 20, size.height - 430)),
+            maxHeight: Math.max(
+              0,
+              size.height - Math.max(12, Math.min(pinY - 20, size.height - 430)) - 12,
+            ),
           }}
         >
           <CanvasComment

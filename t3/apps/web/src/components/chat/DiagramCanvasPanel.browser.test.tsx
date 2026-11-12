@@ -28,6 +28,12 @@ it("keeps a comment attached to its pin across reopening and reload", async () =
   await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
   await userEvent.click(screen.getByRole("button", { name: "Open comment 1" }));
   await expect.element(screen.getByText("Clarify this connection")).toBeVisible();
+  await screen.rerender(
+    <div style={{ width: 900, height: 500 }}>
+      <DiagramCanvasPanel key="reopened" threadRef={ref} composerTarget={ref} />
+    </div>,
+  );
+  await expect.element(screen.getByRole("button", { name: "Reset zoom" })).toHaveTextContent("90%");
   const storage = useBoardStore.persist.getOptions().storage!;
   const saved = await storage.getItem("workbench:canvas:boards:v1");
   useBoardStore.setState({ boards: {} });

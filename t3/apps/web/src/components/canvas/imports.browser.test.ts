@@ -1,5 +1,5 @@
 import { expect, it } from "vite-plus/test";
-import { parseExcalidraw } from "./imports";
+import { parseExcalidraw, renderMermaid } from "./imports";
 import { canvasContext, emptyBoard, diagramBlocks } from "./board";
 
 it("remaps imported identities and bindings so adding a scene twice cannot overwrite it", () => {
@@ -54,4 +54,21 @@ it("remaps imported identities and bindings so adding a scene twice cannot overw
   expect(diagramBlocks("Explanation\n```mermaid\nflowchart LR\nA-->B\n```")).toEqual([
     { format: "mermaid", source: "flowchart LR\nA-->B" },
   ]);
+});
+
+it("keeps sequence messages on their lifelines instead of binding to participant headers", async () => {
+  const parsed = await renderMermaid(`sequenceDiagram
+    participant U as You
+    participant C as Canvas
+    participant A as Agent
+    U->>C: Pin a question
+    C->>A: Send nearby diagram context
+    A-->>C: Explain inside the comment`);
+  const arrows = parsed.elements.filter((element) => element.type === "arrow");
+  expect(arrows).toHaveLength(3);
+  for (const arrow of arrows) {
+    expect("start" in arrow && arrow.start).toBeUndefined();
+    expect("end" in arrow && arrow.end).toBeUndefined();
+  }
+  expect(new Set(arrows.map((arrow) => arrow.y)).size).toBe(3);
 });

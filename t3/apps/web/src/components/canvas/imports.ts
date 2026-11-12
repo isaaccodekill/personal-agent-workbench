@@ -82,5 +82,12 @@ export function parseExcalidraw(source: string) {
 
 export async function renderMermaid(source: string) {
   const { parseMermaidToExcalidraw } = await import("@excalidraw/mermaid-to-excalidraw");
-  return parseMermaidToExcalidraw(source, { maxEdges: 400, maxTextSize: 50000 });
+  const parsed = await parseMermaidToExcalidraw(source, { maxEdges: 400, maxTextSize: 50000 });
+  if (/^\s*sequenceDiagram\b/m.test(source)) {
+    // Sequence messages cross lifelines; binding to actor headers makes history snap them upward.
+    parsed.elements = parsed.elements.map((element) =>
+      element.type === "arrow" ? { ...element, start: undefined, end: undefined } : element,
+    );
+  }
+  return parsed;
 }
