@@ -267,67 +267,72 @@ export function buildFileDiffContentVersion(fileDiff: FileDiffMetadata): number 
 }
 
 export const DIFF_SURFACE_THEME_UNSAFE_CSS = `
+:host,
 [data-diffs-header],
 [data-diff],
 [data-file],
 [data-error-wrapper],
 [data-virtualizer-buffer] {
   --diffs-header-font-family: var(--font-sans) !important;
-  --diffs-font-family: var(--font-mono) !important;
-  --diffs-bg: var(--code-background) !important;
-  --diffs-light-bg: var(--code-background) !important;
-  --diffs-dark-bg: var(--code-background) !important;
+  --diffs-font-family: var(--font-diff, ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace) !important;
+  --diffs-line-height: calc(var(--diffs-font-size, 12px) * 1.8);
+  --diffs-gap-block: 0;
+  --diffs-min-number-column-width: 4ch;
+  --diffs-bg: light-dark(#ffffff, #181818) !important;
+  --diffs-light-bg: #ffffff !important;
+  --diffs-dark-bg: #181818 !important;
+  --diffs-light: #1a1c1f;
+  --diffs-dark: #dfdfdf;
   --diffs-token-light-bg: transparent;
   --diffs-token-dark-bg: transparent;
-
-  /* Gutter, context, and row tints all derive from the code surface the diff
-     body sits on. Mixing from the canvas leaves the gutter looking unthemed
-     when a palette separates the two. */
-  --diffs-bg-context-override: color-mix(in srgb, var(--code-background) 97%, var(--code-foreground));
-  --diffs-bg-hover-override: color-mix(in srgb, var(--code-background) 94%, var(--code-foreground));
-  --diffs-bg-separator-override: color-mix(
-    in srgb,
-    var(--code-background) 95%,
-    var(--code-foreground)
-  );
-  --diffs-bg-buffer-override: color-mix(in srgb, var(--code-background) 90%, var(--code-foreground));
-
+  --diffs-addition-color-override: light-dark(#00a240, #40c977);
+  --diffs-deletion-color-override: light-dark(#ba2623, #fa423e);
+  --diffs-bg-context-override: var(--diffs-bg);
+  --diffs-bg-hover-override: color-mix(in srgb, var(--diffs-bg) 94%, light-dark(#1a1c1f, #dfdfdf));
+  --diffs-bg-separator-override: color-mix(in srgb, var(--diffs-bg) 94%, light-dark(#0084ff, #66b5ff));
+  --diffs-bg-buffer-override: var(--diffs-bg);
   --diffs-bg-addition-override: light-dark(
-    color-mix(in srgb, var(--code-background) 50%, var(--diff-addition)),
-    color-mix(in srgb, var(--code-background) 70%, var(--diff-addition))
+    color-mix(in lab, #ffffff 88%, var(--diffs-addition-base)),
+    color-mix(in lab, #181818 80%, var(--diffs-addition-base))
+  );
+  --diffs-bg-deletion-override: light-dark(
+    color-mix(in lab, #ffffff 88%, var(--diffs-deletion-base)),
+    color-mix(in lab, #181818 80%, var(--diffs-deletion-base))
   );
   --diffs-bg-addition-number-override: light-dark(
-    color-mix(in srgb, var(--code-background) 35%, var(--diff-addition)),
-    color-mix(in srgb, var(--code-background) 60%, var(--diff-addition))
-  );
-  --diffs-bg-addition-hover-override: color-mix(in srgb, var(--code-background) 85%, var(--diff-addition));
-  --diffs-bg-addition-emphasis-override: color-mix(
-    in srgb,
-    var(--code-background) 80%,
-    var(--diff-addition)
-  );
-
-  --diffs-bg-deletion-override: light-dark(
-    color-mix(in srgb, var(--code-background) 50%, var(--diff-deletion)),
-    color-mix(in srgb, var(--code-background) 70%, var(--diff-deletion))
+    color-mix(in lab, #ffffff 91%, var(--diffs-addition-base)),
+    color-mix(in lab, #181818 85%, var(--diffs-addition-base))
   );
   --diffs-bg-deletion-number-override: light-dark(
-    color-mix(in srgb, var(--code-background) 35%, var(--diff-deletion)),
-    color-mix(in srgb, var(--code-background) 60%, var(--diff-deletion))
+    color-mix(in lab, #ffffff 91%, var(--diffs-deletion-base)),
+    color-mix(in lab, #181818 85%, var(--diffs-deletion-base))
   );
-  --diffs-bg-deletion-hover-override: color-mix(
-    in srgb,
-    var(--code-background) 85%,
-    var(--diff-deletion)
+  --diffs-bg-addition-hover-override: light-dark(
+    color-mix(in lab, #ffffff 80%, var(--diffs-addition-base)),
+    color-mix(in lab, #181818 70%, var(--diffs-addition-base))
   );
-  --diffs-bg-deletion-emphasis-override: color-mix(
-    in srgb,
-    var(--code-background) 80%,
-    var(--diff-deletion)
+  --diffs-bg-deletion-hover-override: light-dark(
+    color-mix(in lab, #ffffff 80%, var(--diffs-deletion-base)),
+    color-mix(in lab, #181818 75%, var(--diffs-deletion-base))
   );
+  --diffs-bg-addition-emphasis-override: color-mix(in lab, var(--diffs-bg) 75%, var(--diffs-addition-base));
+  --diffs-bg-deletion-emphasis-override: color-mix(in lab, var(--diffs-bg) 75%, var(--diffs-deletion-base));
 
   background-color: var(--diffs-bg) !important;
-  color: var(--code-foreground) !important;
+  color: light-dark(#1a1c1f, #dfdfdf) !important;
+}
+
+[data-line-type="change-addition"]:is([data-line], [data-no-newline]) {
+  --diffs-computed-diff-line-bg: var(--diffs-bg-addition);
+}
+[data-line-type="change-deletion"]:is([data-line], [data-no-newline]) {
+  --diffs-computed-diff-line-bg: var(--diffs-bg-deletion);
+}
+[data-line-type="change-addition"]:is([data-column-number], [data-gutter-buffer]) {
+  --diffs-computed-diff-line-bg: var(--diffs-bg-addition-number-override);
+}
+[data-line-type="change-deletion"]:is([data-column-number], [data-gutter-buffer]) {
+  --diffs-computed-diff-line-bg: var(--diffs-bg-deletion-number-override);
 }
 
 /* The library's change-icon colors are tuned for dark canvases; light mode takes the app's darker tokens. */
