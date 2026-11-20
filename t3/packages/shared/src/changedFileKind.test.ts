@@ -11,7 +11,9 @@ describe("classifyChangedFile", () => {
     ["src/agent.eval.ts", "tests"],
     ["evals/title-generation.ts", "tests"],
     ["README.md", "docs"],
-    ["tests/README.md", "tests"],
+    ["specs/SLACK_AGENT.md", "docs"],
+    ["specs/agent.ts", "tests"],
+    ["tests/notes.test.md", "tests"],
   ] as const)("%s is %s", (path, kind) => {
     expect(classifyChangedFile(path)).toBe(kind);
   });

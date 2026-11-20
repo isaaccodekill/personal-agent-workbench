@@ -15,7 +15,7 @@ describe("canvas turn cards", () => {
       }),
       row(1, "reply", "assistant_message"),
       row(2, "update", "dynamic_tool", {
-        toolName: "canvas_propose_update",
+        toolName: "t3-code.canvas_propose_update",
         input: JSON.stringify({ diagramId: "car" }),
       }),
       row(3, "reply2", "assistant_message"),

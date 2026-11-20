@@ -1,0 +1,15 @@
+diff --git a/dist/parser/flowchart.js b/dist/parser/flowchart.js
+index 57130011f5378a55b7d5e7d23383ee69959ba8fd..24ffa404cf9932de7fed35e9a996721c6ea992c9 100644
+--- a/dist/parser/flowchart.js
++++ b/dist/parser/flowchart.js
+@@ -104,7 +104,9 @@ const parseSubGraph = (data, containerEl, classes) => {
+         return n;
+     });
+     // Get position
+-    const el = containerEl.querySelector(`[id='${data.id}']`);
++    // Mermaid 11 prefixes cluster ids with the render id ("<renderId>-<subgraphId>").
++    const el = containerEl.querySelector(`[id='${data.id}']`) ??
++        containerEl.querySelector(`g.cluster[id$='-${data.id}']`);
+     if (!el) {
+         throw new Error("SubGraph element not found");
+     }
