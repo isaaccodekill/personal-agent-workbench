@@ -13,7 +13,10 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import { CHECKPOINT_DIFF_MAX_OUTPUT_BYTES } from "../vcs/VcsDriver.ts";
-import { checkpointRefForScopeOrdinal } from "../orchestration-v2/CheckpointService.ts";
+import {
+  checkpointRefForScopeOrdinal,
+  checkpointTurnStartRef,
+} from "../orchestration-v2/CheckpointService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import {
   CheckpointDiffResultInvalidError,
@@ -179,7 +182,7 @@ export const make = Effect.gen(function* () {
         input.fromTurnCount === 0
           ? projection.checkpointScopes.find((scope) => scope.kind === "root_run")
           : undefined;
-      const fromCheckpointRef =
+      let fromCheckpointRef =
         input.fromTurnCount === 0
           ? firstScope === undefined
             ? undefined
@@ -193,6 +196,13 @@ export const make = Effect.gen(function* () {
                 (checkpoint) => checkpoint.appRunOrdinal === input.fromTurnCount,
               )
             )?.ref;
+      if (input.fromTurnCount === input.toTurnCount - 1) {
+        const turnStartRef = checkpointTurnStartRef(toCheckpoint.ref);
+        const hasTurnStart = yield* checkpointStore
+          .hasCheckpointRef({ cwd: toScope.cwd, checkpointRef: turnStartRef })
+          .pipe(Effect.orElseSucceed(() => false));
+        if (hasTurnStart) fromCheckpointRef = turnStartRef;
+      }
       if (fromCheckpointRef === undefined) {
         return yield* new CheckpointRefUnavailableError({
           operation,
@@ -209,6 +219,39 @@ export const make = Effect.gen(function* () {
         fallbackFromToHead: false,
         ignoreWhitespace,
       };
+      const branches =
+        input.fromTurnCount === input.toTurnCount - 1
+          ? yield* checkpointStore.listBranchComparisons(comparison)
+          : null;
+      if (branches !== null) {
+        const branchDiffs: Array<{ branch: string; diff: string }> = [];
+        let remaining = CHECKPOINT_DIFF_MAX_OUTPUT_BYTES;
+        for (const { branch } of branches) {
+          const patch = yield* checkpointStore.diffCheckpoints({
+            ...comparison,
+            branch,
+            maxOutputBytes: remaining + 1,
+          });
+          if (patch.trim().length === 0) continue;
+          const bytes = Buffer.byteLength(patch);
+          const diff =
+            bytes > remaining
+              ? new TextDecoder().decode(
+                  Buffer.from(patch).subarray(
+                    0,
+                    Math.max(0, remaining - DIFF_TRUNCATED_MARKER.length),
+                  ),
+                ) + DIFF_TRUNCATED_MARKER
+              : patch;
+          branchDiffs.push({ branch, diff });
+          remaining -= bytes;
+          if (remaining <= 0) break;
+        }
+        return {
+          ...buildTurnDiffResult(input, branchDiffs.map(({ diff }) => diff).join("\n")),
+          branchDiffs,
+        };
+      }
       const authoredPaths = yield* checkpointStore
         .listAuthoredPaths(comparison)
         .pipe(Effect.orElseSucceed(() => null));

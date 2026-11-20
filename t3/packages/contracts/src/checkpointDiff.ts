@@ -22,6 +22,9 @@ export const ThreadTurnDiff = TurnCountRange.mapFields(
   Struct.assign({
     threadId: ThreadId,
     diff: Schema.String,
+    branchDiffs: Schema.optionalKey(
+      Schema.Array(Schema.Struct({ branch: Schema.String, diff: Schema.String })),
+    ),
   }),
   { unsafePreserveChecks: true },
 );

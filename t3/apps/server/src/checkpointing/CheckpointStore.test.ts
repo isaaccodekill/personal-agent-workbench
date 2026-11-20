@@ -7,6 +7,12 @@ import { it } from "@effect/vitest";
 import { CheckpointRef, ThreadId, type VcsError } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as DateTime from "effect/DateTime";
+import { NodeId, ProviderThreadId, RunId } from "@t3tools/contracts";
+import * as CheckpointDiffQuery from "./CheckpointDiffQuery.ts";
+import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import * as CheckpointService from "../orchestration-v2/CheckpointService.ts";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as PlatformError from "effect/PlatformError";
@@ -478,6 +484,313 @@ it.layer(layerTest)("CheckpointStore.layer", (it) => {
       }),
     );
   });
+
+  it.effect("diffs edits against the destination of a stacked branch switch", () =>
+    Effect.gen(function* () {
+      const tmp = yield* makeTmpDir();
+      yield* initRepoWithCommit(tmp);
+      const store = yield* CheckpointStore.CheckpointStore;
+      const threadId = ThreadId.make("stacked-pr-turn");
+      const fromCheckpointRef = checkpointRefForThreadTurn(threadId, 0);
+      const toCheckpointRef = checkpointRefForThreadTurn(threadId, 1);
+      const refs = { cwd: tmp, fromCheckpointRef, toCheckpointRef, ignoreWhitespace: false };
+      yield* git(tmp, ["checkout", "-b", "pr-a"]);
+      yield* writeTextFile(NodePath.join(tmp, "shared.txt"), "base field\n");
+      yield* git(tmp, ["add", "."]);
+      yield* git(tmp, ["commit", "-m", "PR A"]);
+      yield* git(tmp, ["checkout", "-b", "pr-b"]);
+      const bulk = "PR B field\n".repeat(1900);
+      yield* writeTextFile(NodePath.join(tmp, "shared.txt"), `base field\n${bulk}`);
+      yield* writeTextFile(NodePath.join(tmp, "b-only.txt"), bulk);
+      yield* git(tmp, ["add", "."]);
+      yield* git(tmp, ["commit", "-m", "PR B"]);
+      yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: fromCheckpointRef });
+      yield* git(tmp, ["checkout", "pr-a"]);
+      yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: toCheckpointRef });
+      expect(yield* store.diffCheckpoints(refs)).toBe("");
+      yield* writeTextFile(NodePath.join(tmp, "shared.txt"), "fixed field\n");
+      yield* git(tmp, ["commit", "-am", "fix PR A"]);
+      yield* writeTextFile(NodePath.join(tmp, "new.txt"), "uncommitted addition\n");
+      yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: toCheckpointRef });
+      const indexBefore = yield* (yield* FileSystem.FileSystem).readFile(
+        NodePath.join(tmp, ".git/index"),
+      );
+      const expected = [
+        { path: "new.txt", additions: 1, deletions: 0 },
+        { path: "shared.txt", additions: 1, deletions: 1 },
+      ];
+      expect(
+        parseTurnDiffFilesFromNumstat(yield* store.diffCheckpoints({ ...refs, format: "numstat" })),
+      ).toEqual(expected);
+      const patch = yield* store.diffCheckpoints(refs);
+      expect(patch).toContain("-base field\n+fixed field");
+      expect(patch).not.toContain("PR B field");
+      expect(patch).not.toContain("b-only.txt");
+      expect(
+        yield* (yield* FileSystem.FileSystem).readFile(NodePath.join(tmp, ".git/index")),
+      ).toEqual(indexBefore);
+      // Historical turn diffs cannot depend on whichever branch is currently checked out.
+      yield* git(tmp, ["checkout", "pr-b"]);
+      expect(yield* store.diffCheckpoints(refs)).toBe(patch);
+      expect(yield* git(tmp, ["status", "--porcelain"])).toBe("?? new.txt");
+    }),
+  );
+
+  it.effect("preserves pre-existing edits when moving up the stack", () =>
+    Effect.gen(function* () {
+      const tmp = yield* makeTmpDir();
+      yield* initRepoWithCommit(tmp);
+      const store = yield* CheckpointStore.CheckpointStore;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const fromCheckpointRef = checkpointRefForThreadTurn(ThreadId.make("stack-dirty"), 0);
+      const toCheckpointRef = checkpointRefForThreadTurn(ThreadId.make("stack-dirty"), 1);
+      const refs = { cwd: tmp, fromCheckpointRef, toCheckpointRef, ignoreWhitespace: false };
+      yield* git(tmp, ["checkout", "-b", "pr-a"]);
+      yield* writeTextFile(NodePath.join(tmp, "delete.txt"), "remove me\n");
+      yield* git(tmp, ["add", "."]);
+      yield* git(tmp, ["commit", "-m", "PR A"]);
+      yield* git(tmp, ["checkout", "-b", "pr-b"]);
+      yield* writeTextFile(NodePath.join(tmp, "b-only.txt"), "upper branch\n");
+      yield* git(tmp, ["add", "."]);
+      yield* git(tmp, ["commit", "-m", "PR B"]);
+      yield* git(tmp, ["checkout", "pr-a"]);
+      yield* writeTextFile(NodePath.join(tmp, "README.md"), "# user draft\n");
+      yield* writeTextFile(NodePath.join(tmp, "user.txt"), "user untracked\n");
+      yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: fromCheckpointRef });
+      yield* git(tmp, ["checkout", "pr-b"]);
+      yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: toCheckpointRef });
+      expect(yield* store.diffCheckpoints(refs)).toBe("");
+      yield* writeTextFile(NodePath.join(tmp, "README.md"), "# user draft\nagent line\n");
+      yield* git(tmp, ["mv", "b-only.txt", "renamed.txt"]);
+      yield* fileSystem.remove(NodePath.join(tmp, "delete.txt"));
+      yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: toCheckpointRef });
+      const before = yield* git(tmp, ["status", "--porcelain"]);
+      const index = yield* fileSystem.readFile(NodePath.join(tmp, ".git/index"));
+      expect(
+        parseTurnDiffFilesFromNumstat(yield* store.diffCheckpoints({ ...refs, format: "numstat" })),
+      ).toEqual(
+        [
+          { path: "delete.txt", additions: 0, deletions: 1 },
+          { path: "README.md", additions: 1, deletions: 0 },
+          { path: "renamed.txt", previousPath: "b-only.txt", additions: 0, deletions: 0 },
+        ].toSorted((a, b) => a.path.localeCompare(b.path)),
+      );
+      expect(yield* store.listAuthoredPaths(refs)).toBeNull();
+      expect(yield* fileSystem.readFile(NodePath.join(tmp, ".git/index"))).toEqual(index);
+      expect(yield* git(tmp, ["status", "--porcelain"])).toBe(before);
+      // Restore continues to use the original full workspace snapshot.
+      yield* store.restoreCheckpoint({ cwd: tmp, checkpointRef: fromCheckpointRef });
+      expect(yield* fileSystem.readFileString(NodePath.join(tmp, "README.md"))).toBe(
+        "# user draft\n",
+      );
+      expect(yield* fileSystem.exists(NodePath.join(tmp, "b-only.txt"))).toBe(false);
+    }),
+  );
+
+  it.effect("finds the baseline for newly created branches and detached checkouts", () =>
+    Effect.gen(function* () {
+      const tmp = yield* makeTmpDir();
+      yield* initRepoWithCommit(tmp);
+      const store = yield* CheckpointStore.CheckpointStore;
+      yield* git(tmp, ["branch", "pr-a"]);
+      yield* git(tmp, ["checkout", "-b", "pr-b"]);
+      yield* writeTextFile(NodePath.join(tmp, "upper.txt"), "upper branch\n");
+      yield* git(tmp, ["add", "."]);
+      yield* git(tmp, ["commit", "-m", "PR B"]);
+      for (const mode of ["new-branch", "detached"]) {
+        yield* git(tmp, ["checkout", "pr-b"]);
+        const fromCheckpointRef = checkpointRefForThreadTurn(ThreadId.make(mode), 0);
+        const toCheckpointRef = checkpointRefForThreadTurn(ThreadId.make(mode), 1);
+        yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: fromCheckpointRef });
+        yield* git(
+          tmp,
+          mode === "new-branch"
+            ? ["checkout", "-b", "new-fix", "pr-a"]
+            : ["checkout", "--detach", "pr-a"],
+        );
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), `# ${mode} fix\n`);
+        yield* git(tmp, ["commit", "-am", mode]);
+        yield* store.captureCheckpoint({ cwd: tmp, checkpointRef: toCheckpointRef });
+        expect(
+          parseTurnDiffFilesFromNumstat(
+            yield* store.diffCheckpoints({
+              cwd: tmp,
+              fromCheckpointRef,
+              toCheckpointRef,
+              ignoreWhitespace: false,
+              format: "numstat",
+            }),
+          ),
+        ).toEqual([{ path: "README.md", additions: 1, deletions: 1 }]);
+      }
+    }),
+  );
+
+  it.effect("excludes edits made between turns without changing historical checkpoints", () =>
+    Effect.gen(function* () {
+      const tmp = yield* makeTmpDir();
+      yield* initRepoWithCommit(tmp);
+      const store = yield* CheckpointStore.CheckpointStore;
+      yield* Effect.gen(function* () {
+        const service = yield* CheckpointService.CheckpointServiceV2;
+        const scope = yield* service.prepareRootRunScope({
+          threadId: ThreadId.make("fresh-baseline"),
+          runId: RunId.make("run-1"),
+          rootNodeId: NodeId.make("node-1"),
+          providerThreadId: ProviderThreadId.make("provider-1"),
+          cwd: tmp,
+          createdAt: DateTime.makeUnsafe("2026-11-15T00:00:00Z"),
+        });
+        const capture = (ordinalWithinScope: number) =>
+          service.capture({
+            scope,
+            runId: RunId.make(`run-${ordinalWithinScope}`),
+            nodeId: NodeId.make(`node-${ordinalWithinScope}`),
+            ordinalWithinScope,
+            appRunOrdinal: ordinalWithinScope,
+            capturedAt: scope.createdAt,
+          });
+        yield* service.captureBaseline({ scope, ordinalWithinScope: 0 });
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "# turn one\n");
+        const first = yield* capture(1);
+        const original = yield* git(tmp, ["rev-parse", first.ref]);
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "# user intervened\n");
+        yield* service.captureBaseline({ scope, ordinalWithinScope: 1 });
+        yield* writeTextFile(NodePath.join(tmp, "agent.txt"), "second turn\n");
+        const second = yield* capture(2);
+        expect(
+          second.files.map(({ path, additions, deletions }) => ({ path, additions, deletions })),
+        ).toEqual([{ path: "agent.txt", additions: 1, deletions: 0 }]);
+        const diff = yield* Effect.gen(function* () {
+          const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+          return yield* query.getTurnDiff({
+            threadId: scope.threadId,
+            fromTurnCount: 1,
+            toTurnCount: 2,
+          });
+        }).pipe(
+          Effect.provide(
+            CheckpointDiffQuery.layer.pipe(
+              Layer.provide(
+                Layer.mock(ThreadManagement.ThreadManagementService)({
+                  getCheckpointContext: () =>
+                    Effect.succeed({
+                      runs: [
+                        { id: first.runId!, ordinal: 1, status: "completed" },
+                        { id: second.runId!, ordinal: 2, status: "completed" },
+                      ],
+                      checkpointScopes: [scope],
+                      checkpoints: [first, second],
+                    }),
+                }),
+              ),
+            ),
+          ),
+        );
+        expect(diff.diff).toContain("+second turn");
+        expect(diff.diff).not.toContain("README.md");
+        expect(yield* git(tmp, ["rev-parse", first.ref])).toBe(original);
+        yield* store.restoreCheckpoint({ cwd: tmp, checkpointRef: first.ref });
+        expect(
+          yield* (yield* FileSystem.FileSystem).readFileString(NodePath.join(tmp, "README.md")),
+        ).toBe("# turn one\n");
+      }).pipe(Effect.provide(CheckpointService.layer.pipe(Layer.provide(IdAllocator.layer))));
+    }),
+  );
+
+  it.effect("keeps edits to the same file on multiple stacked branches separately labeled", () =>
+    Effect.gen(function* () {
+      const tmp = yield* makeTmpDir();
+      yield* initRepoWithCommit(tmp);
+      yield* git(tmp, ["branch", "pr-a"]);
+      yield* git(tmp, ["checkout", "-b", "pr-b"]);
+      yield* writeTextFile(NodePath.join(tmp, "upper.txt"), "upper-only\n".repeat(1900));
+      yield* git(tmp, ["add", "."]);
+      yield* git(tmp, ["commit", "-m", "PR B"]);
+      yield* Effect.gen(function* () {
+        const service = yield* CheckpointService.CheckpointServiceV2;
+        const scope = yield* service.prepareRootRunScope({
+          threadId: ThreadId.make("multi-branch-turn"),
+          runId: RunId.make("run-multi"),
+          rootNodeId: NodeId.make("node-multi"),
+          providerThreadId: ProviderThreadId.make("provider-multi"),
+          cwd: tmp,
+          createdAt: DateTime.makeUnsafe("2026-11-15T00:00:00Z"),
+        });
+        yield* service.captureBaseline({ scope, ordinalWithinScope: 0 });
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "# B fix\n");
+        yield* git(tmp, ["commit", "-am", "fix B"]);
+        yield* git(tmp, ["checkout", "-b", "new-fix", "pr-a"]);
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "# new fix\n");
+        yield* git(tmp, ["commit", "-am", "fix new branch"]);
+        yield* git(tmp, ["checkout", "pr-a"]);
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "# A fix\n");
+        yield* git(tmp, ["commit", "-am", "fix A"]);
+        const checkpoint = yield* service.capture({
+          scope,
+          runId: scope.runId,
+          nodeId: scope.nodeId,
+          ordinalWithinScope: 1,
+          appRunOrdinal: 1,
+          capturedAt: scope.createdAt,
+        });
+        expect(
+          checkpoint.files.map(({ branch, path, additions, deletions }) => ({
+            branch,
+            path,
+            additions,
+            deletions,
+          })),
+        ).toEqual([
+          { branch: "pr-a", path: "README.md", additions: 1, deletions: 1 },
+          { branch: "new-fix", path: "README.md", additions: 1, deletions: 1 },
+          { branch: "pr-b", path: "README.md", additions: 1, deletions: 1 },
+        ]);
+        const read = Effect.gen(function* () {
+          const query = yield* CheckpointDiffQuery.CheckpointDiffQuery;
+          return yield* query.getTurnDiff({
+            threadId: scope.threadId,
+            fromTurnCount: 0,
+            toTurnCount: 1,
+          });
+        }).pipe(
+          Effect.provide(
+            CheckpointDiffQuery.layer.pipe(
+              Layer.provide(
+                Layer.mock(ThreadManagement.ThreadManagementService)({
+                  getCheckpointContext: () =>
+                    Effect.succeed({
+                      runs: [{ id: scope.runId!, ordinal: 1, status: "completed" }],
+                      checkpointScopes: [scope],
+                      checkpoints: [checkpoint],
+                    }),
+                }),
+              ),
+            ),
+          ),
+        );
+        const result = yield* read;
+        expect(result.branchDiffs?.map(({ branch }) => branch)).toEqual([
+          "pr-a",
+          "new-fix",
+          "pr-b",
+        ]);
+        expect(result.branchDiffs?.find(({ branch }) => branch === "pr-b")?.diff).toContain(
+          "+# B fix",
+        );
+        expect(result.branchDiffs?.find(({ branch }) => branch === "pr-a")?.diff).not.toContain(
+          "B fix",
+        );
+        expect(result.diff).not.toContain("upper-only");
+        yield* writeTextFile(NodePath.join(tmp, "README.md"), "# later work\n");
+        yield* git(tmp, ["commit", "-am", "later work"]);
+        yield* git(tmp, ["branch", "-D", "pr-b", "new-fix"]);
+        yield* git(tmp, ["reflog", "expire", "--expire=now", "--all"]);
+        yield* git(tmp, ["gc", "--prune=now"]);
+        expect(yield* read).toEqual(result);
+      }).pipe(Effect.provide(CheckpointService.layer.pipe(Layer.provide(IdAllocator.layer))));
+    }),
+  );
 
   describe("listAuthoredPaths", () => {
     it.effect("leaves out paths that only a merged upstream changed", () =>

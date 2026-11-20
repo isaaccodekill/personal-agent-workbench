@@ -60,7 +60,9 @@ function layerFor(input: {
         }),
         Layer.mock(CheckpointStore.CheckpointStore)({
           diffCheckpoints: input.diffCheckpoints ?? (() => Effect.succeed("diff")),
+          listBranchComparisons: () => Effect.succeed(null),
           listAuthoredPaths: () => Effect.succeed(input.authoredPaths ?? null),
+          hasCheckpointRef: () => Effect.succeed(false),
         }),
       ),
     ),

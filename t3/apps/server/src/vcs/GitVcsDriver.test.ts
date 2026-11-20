@@ -1036,6 +1036,7 @@ it.effect.each(["committed", "unborn"] as const)(
         ...(head === "committed" ? ["read-tree", "ls-files"] : []),
         "add",
         "write-tree",
+        "for-each-ref",
         "commit-tree",
         "update-ref",
       ]);
@@ -1095,6 +1096,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         "ls-files",
         "add",
         "write-tree",
+        "for-each-ref",
         "commit-tree",
         "update-ref",
       ]);

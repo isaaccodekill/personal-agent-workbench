@@ -19,6 +19,7 @@ export interface ThreadCheckpointSummary {
   /** A prefix of the changed files when `filesTotal` is set; see `checkpointFileTotals`. */
   readonly files: ReadonlyArray<{
     readonly path: string;
+    readonly branch?: string;
     readonly kind: string;
     readonly additions: number;
     readonly deletions: number;

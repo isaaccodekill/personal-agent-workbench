@@ -2,6 +2,9 @@ import { RegistryContext } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   DEFAULT_CLIENT_SETTINGS,
+  RunId,
+  CheckpointRef,
+  type OrchestrationGetTurnDiffResult,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -22,14 +25,20 @@ import "~/index.css";
 import { act, render } from "../../test/render";
 import { makeThreadFixture } from "~/test-fixtures";
 
+import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
+
 type ResultAtom<A> = Atom.Atom<AsyncResult.AsyncResult<A, Error>>;
 
 const state = vi.hoisted(() => ({
   thread: null as ReturnType<typeof makeThreadFixture> | null,
   threadRef: null as ScopedThreadRef | null,
+  requestedThreads: [] as Array<ScopedThreadRef | null>,
+  requestedCwds: [] as string[],
   previews: new Map<string | null, ResultAtom<ReviewDiffPreviewResult>>(),
   patch: null as unknown as ResultAtom<ReviewDiffPreviewSource>,
   diffFilesCollapsed: false,
+  checkpointSummaries: [] as ThreadCheckpointSummary[],
+  checkpointDiff: null as OrchestrationGetTurnDiffResult | null,
   config: null as unknown as Atom.Atom<null>,
   status: null as unknown as ResultAtom<VcsStatusResult>,
   localRefs: null as unknown as ResultAtom<VcsListRefsResult>,
@@ -42,8 +51,10 @@ vi.mock("~/state/server", () => ({
 }));
 vi.mock("~/state/review", () => ({
   reviewEnvironment: {
-    diffPreview: ({ input }: { input: { baseRef?: string } }) =>
-      state.previews.get(input.baseRef ?? null)!,
+    diffPreview: ({ input }: { input: { cwd: string; baseRef?: string } }) => {
+      state.requestedCwds.push(input.cwd);
+      return state.previews.get(input.baseRef ?? null)!;
+    },
     branchCommits: () => state.commits,
     diffFilePatch: () => state.patch,
     diffFileContents: {},
@@ -57,9 +68,12 @@ vi.mock("~/state/vcs", () => ({
   },
 }));
 vi.mock("~/state/entities", () => ({
-  useQuietThreadShell: () => state.thread,
+  useQuietThreadShell: (ref: ScopedThreadRef | null) => {
+    state.requestedThreads.push(ref);
+    return state.thread;
+  },
   useProject: () => ({ workspaceRoot: "/project", repositoryIdentity: null }),
-  useThreadCheckpointSummaries: () => [],
+  useThreadCheckpointSummaries: () => state.checkpointSummaries,
   useQuietThreadVisibleTurnItems: () => [],
 }));
 vi.mock("~/state/filesystem", () => ({
@@ -77,7 +91,7 @@ vi.mock("~/hooks/useTheme", () => ({
   subscribeRenderedAppearance: () => () => {},
 }));
 vi.mock("~/state/queries", () => ({
-  useCheckpointDiff: () => ({ data: null, error: null, isPending: false }),
+  useCheckpointDiff: () => ({ data: state.checkpointDiff, error: null, isPending: false }),
   useTurnItemDetail: () => ({ data: null, error: null, isPending: false }),
   useDebouncedValue: <A,>(value: A) => value,
 }));
@@ -126,7 +140,11 @@ function setup(failedBaseRef: string | null) {
     useDiffPanelSessionStore.setState({ collapsedFileKeysByScopeKey: {} });
   };
   reset();
+  state.requestedThreads = [];
+  state.requestedCwds = [];
   state.diffFilesCollapsed = false;
+  state.checkpointSummaries = [];
+  state.checkpointDiff = null;
   const patch = Atom.make<AsyncResult.AsyncResult<ReviewDiffPreviewSource, Error>>(
     AsyncResult.initial(),
   );
@@ -210,7 +228,12 @@ it.each([
     using context = setup(failedBaseRef);
     await using screen = await render(
       <RegistryContext.Provider value={context.registry}>
-        <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+        <DiffPanel
+          threadRef={context.threadRef}
+          composerDraftTarget={context.threadRef}
+          workspaceMutationId={null}
+          visible
+        />
       </RegistryContext.Provider>,
     );
     await expect.element(screen.getByText(errorMessage, { exact: true })).toBeVisible();
@@ -245,7 +268,12 @@ it.each([false, true])(
     await using screen = await render(
       <RegistryContext.Provider value={context.registry}>
         <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-          <DiffPanel composerDraftTarget={context.threadRef} workspaceMutationId={null} visible />
+          <DiffPanel
+            threadRef={context.threadRef}
+            composerDraftTarget={context.threadRef}
+            workspaceMutationId={null}
+            visible
+          />
         </div>
       </RegistryContext.Provider>,
     );
@@ -268,3 +296,102 @@ it.each([false, true])(
     await expect.element(toggle).toHaveAttribute("aria-expanded", "false");
   },
 );
+
+it("keeps same-file edits separate when selecting branches within a turn", async () => {
+  using context = setup(null);
+  const runId = RunId.make("stacked-turn");
+  state.checkpointSummaries = [
+    {
+      runId,
+      checkpointTurnCount: 1,
+      checkpointRef: CheckpointRef.make("refs/t3/test/1"),
+      status: "ready",
+      files: [
+        { branch: "pr-a", path: "same.txt", kind: "modified", additions: 1, deletions: 1 },
+        { branch: "pr-b", path: "same.txt", kind: "modified", additions: 1, deletions: 1 },
+      ],
+      assistantMessageId: null,
+      completedAt: "2026-11-15T00:00:00Z",
+    },
+  ];
+  const patchFor = (name: string) =>
+    `diff --git a/same.txt b/same.txt\n--- a/same.txt\n+++ b/same.txt\n@@ -1 +1 @@\n-before\n+${name} fix\n`;
+  state.checkpointDiff = {
+    threadId: context.threadRef.threadId,
+    fromTurnCount: 0,
+    toTurnCount: 1,
+    diff: patchFor("A") + patchFor("B"),
+    branchDiffs: [
+      { branch: "pr-a", diff: patchFor("A") },
+      { branch: "pr-b", diff: patchFor("B") },
+    ],
+  };
+  useDiffPanelStore.getState().selectTurn(context.threadRef, runId, "same.txt", "pr-a");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        threadRef={context.threadRef}
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText("A fix", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("B fix", { exact: true })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Turn branch: pr-a" }));
+  await userEvent.click(page.getByRole("menuitemradio", { name: "pr-b", exact: true }));
+  await expect.element(screen.getByText("B fix", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("A fix", { exact: true })).not.toBeInTheDocument();
+});
+
+it("uses the owning chat instead of the page route for its worktree", async () => {
+  using context = setup("origin/orphan");
+  state.threadRef = { ...context.threadRef, threadId: ThreadId.make("other-chat") };
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        threadRef={context.threadRef}
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  await expect.element(screen.getByText(errorMessage, { exact: true })).toBeVisible();
+  expect(state.requestedThreads.length).toBeGreaterThan(0);
+  expect(
+    state.requestedThreads.every(
+      (ref) =>
+        ref?.threadId === context.threadRef.threadId &&
+        ref.environmentId === context.threadRef.environmentId,
+    ),
+  ).toBe(true);
+});
+
+it("follows a chat worktree reassignment without reopening the diff", async () => {
+  using context = setup("origin/orphan");
+  await using screen = await render(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        threadRef={context.threadRef}
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  await vi.waitFor(() => expect(state.requestedCwds.at(-1)).toBe(cwd));
+  state.thread = { ...state.thread!, worktreePath: "/new-agent-worktree" };
+  await screen.rerender(
+    <RegistryContext.Provider value={context.registry}>
+      <DiffPanel
+        threadRef={context.threadRef}
+        composerDraftTarget={context.threadRef}
+        workspaceMutationId={null}
+        visible
+      />
+    </RegistryContext.Provider>,
+  );
+  await vi.waitFor(() => expect(state.requestedCwds.at(-1)).toBe("/new-agent-worktree"));
+});

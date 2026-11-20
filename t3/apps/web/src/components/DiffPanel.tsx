@@ -107,7 +107,6 @@ import { observeIntersection } from "~/lib/observeIntersection";
 import { useReviewFilePatches } from "./diffs/useReviewFilePatches";
 import { DiffFileLoadingBoundary } from "./diffs/DiffFileLoadingBoundary";
 import { DiffFileStatus } from "./diffs/DiffFileStatus";
-import { useThreadRouteRef } from "../hooks/useThreadRouteTarget";
 import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
 import { useOpenLink } from "../browser/useOpenLink";
 
@@ -210,6 +209,7 @@ function DiffFileHeaderSuffix({
 }
 
 interface DiffPanelProps {
+  threadRef: ScopedThreadRef;
   mode?: DiffPanelMode;
   composerDraftTarget: ScopedThreadRef | DraftId;
   workspaceMutationId: string | null;
@@ -217,6 +217,7 @@ interface DiffPanelProps {
 }
 
 export default function DiffPanel({
+  threadRef: routeThreadRef,
   mode = "inline",
   composerDraftTarget,
   workspaceMutationId,
@@ -244,7 +245,6 @@ export default function DiffPanel({
   const [openCommitMenu, setOpenCommitMenu] = useState<ReviewBranchCommitsResult | null>(null);
   const [codeViewRevision, setCodeViewRevision] = useState(0);
 
-  const routeThreadRef = useThreadRouteRef();
   const activeThreadId = routeThreadRef?.threadId ?? null;
   const activeThread = useQuietThreadShell(routeThreadRef);
   const fileAccess = useFilesystemReadAccess(activeThread?.environmentId ?? null);
@@ -341,7 +341,7 @@ export default function DiffPanel({
   const reviewSectionId = toolCallSelection
     ? `tool-call:${toolCallSelection.threadId}:${toolCallSelection.itemId}`
     : selectedTurn
-      ? `turn:${selectedTurn.runId}`
+      ? `turn:${selectedTurn.runId}:${diffSelection.kind === "turn" ? (diffSelection.branch ?? "") : ""}`
       : selectedCommitSha !== null
         ? `commit:${selectedCommitSha}`
         : selectedGitScope;
@@ -473,10 +473,15 @@ export default function DiffPanel({
 
   const toolCallPreview =
     toolCallSelection && toolCallItem?.type === "file_change" ? toolCallDiff(toolCallItem) : null;
+  const turnBranches = selectedTurn ? activeCheckpointDiff.data?.branchDiffs : undefined;
+  const turnBranch =
+    turnBranches?.find(
+      (entry) => diffSelection.kind === "turn" && entry.branch === diffSelection.branch,
+    ) ?? turnBranches?.[0];
   const selectedPatch = toolCallSelection
     ? toolCallPreview?.patch
     : selectedTurn
-      ? activeCheckpointDiff.data?.diff
+      ? (turnBranch?.diff ?? activeCheckpointDiff.data?.diff)
       : gitDiff;
   const isSelectedPatchTruncated =
     toolCallPreview?.truncated === true ||
@@ -819,6 +824,34 @@ export default function DiffPanel({
   const headerRow = (
     <>
       <div className="@container/diff-refs flex min-w-0 flex-1 items-center gap-3 [-webkit-app-region:no-drag]">
+        {turnBranch && (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button size="xs" variant="secondary" />}
+              aria-label={`Turn branch: ${turnBranch.branch}`}
+            >
+              <span className="truncate">{turnBranch.branch}</span>
+              <ChevronDownIcon className="size-3.5 shrink-0 opacity-70" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuRadioGroup
+                value={turnBranch.branch}
+                onValueChange={(branch) => {
+                  if (routeThreadRef && selectedTurn)
+                    useDiffPanelStore
+                      .getState()
+                      .selectTurn(routeThreadRef, selectedTurn.runId, undefined, branch);
+                }}
+              >
+                {turnBranches?.map(({ branch }) => (
+                  <DropdownMenuRadioItem key={branch} value={branch} closeOnClick>
+                    {branch}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
         <DropdownMenu>
           <DropdownMenuTrigger
             render={<Button size="xs" variant="secondary" />}

@@ -17,6 +17,7 @@ const CHANGES_TITLE = "Changes";
 const UNCOMMITTED_SUBTITLE = "Staged, unstaged, and untracked files";
 
 export interface ReviewSectionItem {
+  readonly branch?: string;
   readonly id: string;
   readonly kind: ReviewSectionKind;
   readonly title: string;

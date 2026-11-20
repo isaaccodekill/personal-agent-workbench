@@ -3,13 +3,21 @@ import { resolveFilesystemReadAccess } from "@t3tools/client-runtime/state/files
 import { Atom } from "effect/reactivity";
 
 import { deriveThreadCheckpointSummaries } from "@t3tools/client-runtime/state/thread-checkpoints";
-import type { EnvironmentId, ReviewDiffPreviewSource, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  ReviewDiffPreviewSource,
+  ThreadId,
+  OrchestrationGetTurnDiffResult,
+} from "@t3tools/contracts";
 
 import { useCheckpointDiff } from "../../state/queries";
 import { useEnvironmentQuery } from "../../state/query";
 import { useEnvironmentPresentation } from "../../state/presentation";
 import { lastReviewGitSectionsAtom, reviewEnvironment } from "../../state/review";
-import { lastReviewTurnDiffsAtom } from "../../state/reviewTurnDiffs";
+import {
+  lastReviewTurnDiffsAtom,
+  lastReviewTurnBranchDiffsAtom,
+} from "../../state/reviewTurnDiffs";
 import { environmentSession } from "../../state/session";
 import { useSelectedThreadProjection } from "../../state/use-thread-detail";
 import { useSelectedThreadWorktree } from "../../state/use-selected-thread-worktree";
@@ -31,6 +39,10 @@ const NO_TURN_DIFFS_ATOM = Atom.make<Readonly<Record<number, string>>>({}).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:review:turn-diffs:null"),
 );
+
+const NO_TURN_BRANCHES_ATOM = Atom.make<
+  Readonly<Record<number, NonNullable<OrchestrationGetTurnDiffResult["branchDiffs"]>>>
+>({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:review:turn-branches:null"));
 
 export function useReviewSections(input: {
   readonly enabled?: boolean;
@@ -73,6 +85,11 @@ export function useReviewSections(input: {
       : NO_TURN_DIFFS_ATOM,
   );
 
+  const lastTurnBranches = useAtomValue(
+    environmentId !== undefined && threadId !== undefined
+      ? lastReviewTurnBranchDiffsAtom(environmentId, threadId)
+      : NO_TURN_BRANCHES_ATOM,
+  );
   const readyCheckpoints = getReadyReviewCheckpoints(
     selectedThread === null ? [] : deriveThreadCheckpointSummaries(selectedThread.projection),
   );
@@ -81,12 +98,36 @@ export function useReviewSections(input: {
   );
   // Turns show their last answered diff; the active turn's live query below overrides it.
   // Section ids and the selection do not depend on the live query, so they are resolved first.
-  const cachedSections = buildReviewSectionItems({
+  const baseSections = buildReviewSectionItems({
     checkpoints: readyCheckpoints,
     gitSections:
       canReadFiles || fileAccess.isPending ? (diffPreview.data?.sources ?? lastGitSections) : [],
     turnDiffById: reviewTurnDiffsBySectionId(readyCheckpoints, lastTurnDiffs),
     loadingGitSections: fileAccess.isPending || diffPreview.isPending,
+  });
+  const cachedSections = baseSections.flatMap((section): ReviewSectionItem[] => {
+    const checkpoint = checkpointBySectionId.get(section.id);
+    const branches = checkpoint
+      ? [
+          ...new Set(
+            checkpoint.files.flatMap((file) => (file.branch === undefined ? [] : [file.branch])),
+          ),
+        ]
+      : [];
+    if (!checkpoint || branches.length === 0) return [section];
+    return branches.map((branch) => {
+      const id = `${section.id}:branch:${encodeURIComponent(branch)}`;
+      checkpointBySectionId.set(id, checkpoint);
+      return {
+        ...section,
+        id,
+        branch,
+        subtitle: branch,
+        diff:
+          lastTurnBranches[checkpoint.checkpointTurnCount]?.find((entry) => entry.branch === branch)
+            ?.diff ?? null,
+      };
+    });
   });
   const selectedSectionId = resolveReviewSelectedSectionId(
     cachedSections,
@@ -110,10 +151,16 @@ export function useReviewSections(input: {
 
   const reviewSections = cachedSections.map((section): ReviewSectionItem => {
     if (section.kind === "turn") {
-      return section.id === activeSectionId
+      return section.id === activeSectionId ||
+        (section.branch !== undefined && checkpointBySectionId.get(section.id) === activeCheckpoint)
         ? {
             ...section,
-            diff: activeTurnDiff.data?.diff ?? section.diff,
+            diff:
+              section.branch === undefined
+                ? (activeTurnDiff.data?.diff ?? section.diff)
+                : (activeTurnDiff.data?.branchDiffs?.find(
+                    (entry) => entry.branch === section.branch,
+                  )?.diff ?? section.diff),
             isLoading: activeTurnDiff.isPending,
           }
         : section;

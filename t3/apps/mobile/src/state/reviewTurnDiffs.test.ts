@@ -4,14 +4,23 @@ import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 
 import { reviewTurnDiffsBySectionId } from "../features/review/reviewModel";
-import { lastReviewTurnDiffsAtom, recordReviewTurnDiffAnswer } from "./reviewTurnDiffs";
+import {
+  lastReviewTurnDiffsAtom,
+  lastReviewTurnBranchDiffsAtom,
+  recordReviewTurnDiffAnswer,
+} from "./reviewTurnDiffs";
 
 const environmentId = EnvironmentId.make("env-1");
 const threadId = ThreadId.make("thread-1");
 
 const answer = (
   registry: AtomRegistry.AtomRegistry,
-  range: { fromTurnCount: number; toTurnCount: number; diff: string },
+  range: {
+    fromTurnCount: number;
+    toTurnCount: number;
+    diff: string;
+    branchDiffs?: Array<{ branch: string; diff: string }>;
+  },
   ignoreWhitespace = false,
 ) =>
   recordReviewTurnDiffAnswer(
@@ -35,6 +44,14 @@ describe("recordReviewTurnDiffAnswer", () => {
           cached,
         ),
       ).toEqual({ "turn:1": "turn one", "turn:2": "turn two", "turn:3": undefined });
+      const branchDiffs = [
+        { branch: "pr-a", diff: "first edit" },
+        { branch: "pr-b", diff: "second edit" },
+      ];
+      yield* answer(registry, { fromTurnCount: 1, toTurnCount: 2, diff: "turn two", branchDiffs });
+      expect(registry.get(lastReviewTurnBranchDiffsAtom(environmentId, threadId))[2]).toEqual(
+        branchDiffs,
+      );
       registry.dispose();
     }),
   );

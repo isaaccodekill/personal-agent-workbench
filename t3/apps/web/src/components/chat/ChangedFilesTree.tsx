@@ -38,7 +38,7 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
   allDirectoriesExpanded: boolean;
   resolvedTheme: "light" | "dark";
   onToggleAllDirectories: () => void;
-  onOpenTurnDiff: (runId: RunId, filePath?: string) => void;
+  onOpenTurnDiff: (runId: RunId, filePath?: string, branch?: string) => void;
   onFileContextMenu?: ChangedFileContextMenuHandler | undefined;
 }) {
   const {
@@ -54,6 +54,14 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
   const syncTimelineLayout = useSyncLayout();
   const hiddenFileCount = totals.count - files.length;
   const hasDirectories = files.some((file) => /[/\\]/.test(file.path));
+
+  const filesByBranch = new Map<string, TurnDiffFileChange[]>();
+  for (const file of files) {
+    const branch = file.branch ?? "";
+    const group = filesByBranch.get(branch);
+    if (group) group.push(file);
+    else filesByBranch.set(branch, [file]);
+  }
 
   return (
     <div
@@ -116,7 +124,7 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
                   size="xs"
                   variant="ghost-muted"
                   aria-label="Open diff"
-                  onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+                  onClick={() => onOpenTurnDiff(runId, files[0]?.path, files[0]?.branch)}
                 />
               }
             >
@@ -127,22 +135,31 @@ export const ChangedFilesCard = memo(function ChangedFilesCard(props: {
           </Tooltip>
         </div>
       </div>
-      <ChangedFilesTree
-        key={`${runId}:${allDirectoriesExpanded}`}
-        runId={runId}
-        files={files}
-        allDirectoriesExpanded={allDirectoriesExpanded}
-        resolvedTheme={resolvedTheme}
-        onOpenTurnDiff={onOpenTurnDiff}
-        onFileContextMenu={onFileContextMenu}
-      />
+      {[...filesByBranch].map(([branch, branchFiles]) => (
+        <div key={branch}>
+          {branch && (
+            <div className="px-3 pt-2 text-xs font-medium text-muted-foreground">{branch}</div>
+          )}
+          <ChangedFilesTree
+            key={`${runId}:${branch}:${allDirectoriesExpanded}`}
+            runId={runId}
+            files={branchFiles}
+            allDirectoriesExpanded={allDirectoriesExpanded}
+            resolvedTheme={resolvedTheme}
+            onOpenTurnDiff={(turnId, filePath) =>
+              onOpenTurnDiff(turnId, filePath, branch || undefined)
+            }
+            onFileContextMenu={onFileContextMenu}
+          />
+        </div>
+      ))}
       {hiddenFileCount > 0 && (
         <div className="px-3 pb-2">
           <Button
             type="button"
             size="xs"
             variant="ghost-muted"
-            onClick={() => onOpenTurnDiff(runId, files[0]?.path)}
+            onClick={() => onOpenTurnDiff(runId, files[0]?.path, files[0]?.branch)}
           >
             {hiddenFileCount.toLocaleString()} more file{hiddenFileCount === 1 ? "" : "s"} in the
             full diff
@@ -158,7 +175,7 @@ const ChangedFilesTree = memo(function ChangedFilesTree(props: {
   files: ReadonlyArray<TurnDiffFileChange>;
   allDirectoriesExpanded: boolean;
   resolvedTheme: "light" | "dark";
-  onOpenTurnDiff: (runId: RunId, filePath?: string) => void;
+  onOpenTurnDiff: (runId: RunId, filePath?: string, branch?: string) => void;
   onFileContextMenu?: ChangedFileContextMenuHandler | undefined;
 }) {
   const { files, allDirectoriesExpanded, onOpenTurnDiff, resolvedTheme, runId, onFileContextMenu } =

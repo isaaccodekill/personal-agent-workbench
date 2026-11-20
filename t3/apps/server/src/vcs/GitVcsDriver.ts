@@ -8,6 +8,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import { ChildProcessSpawner } from "effect/process";
 
 import {
@@ -45,6 +46,15 @@ import {
 import * as CheckoutCloner from "./CheckoutCloner.ts";
 import * as VcsDriver from "./VcsDriver.ts";
 import * as VcsProcess from "./VcsProcess.ts";
+
+const checkpointBranchesCodec = Schema.fromJsonString(
+  Schema.Struct({
+    branch: Schema.NullOr(Schema.String),
+    heads: Schema.Record(Schema.String, Schema.String),
+  }),
+);
+const checkpointBranchesPrefix = "t3-branches: ";
+const decodeCheckpointBranches = Schema.decodeUnknownOption(checkpointBranchesCodec);
 
 export interface ExecuteGitInput {
   readonly operation: string;
@@ -925,7 +935,218 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
   // core.longpaths is disabled in the user's Git configuration.
   const longPaths = hostPlatform === "win32" ? ["-c", "core.longpaths=true"] : [];
 
+  const readCheckpointMetadata = (cwd: string, ref: string) =>
+    execute({
+      operation: "GitVcsDriver.checkpoints.diffCheckpoints",
+      cwd,
+      args: ["show", "-s", "--format=%P%n%B", `${ref}^{commit}`],
+    }).pipe(
+      Effect.map(({ stdout }) => {
+        const lines = stdout.trimEnd().split("\n");
+        const metadata = lines.find((line) => line.startsWith(checkpointBranchesPrefix));
+        return {
+          head: lines[0]?.split(" ")[0],
+          branches:
+            metadata === undefined
+              ? Option.none()
+              : decodeCheckpointBranches(metadata.slice(checkpointBranchesPrefix.length)),
+        };
+      }),
+    );
+
+  const branchDiffBaseline = Effect.fn("GitVcsDriver.checkpoints.branchDiffBaseline")(
+    function* (input: {
+      readonly cwd: string;
+      readonly fromCheckpointRef: string;
+      readonly toCheckpointRef: string;
+    }) {
+      const operation = "GitVcsDriver.checkpoints.diffCheckpoints";
+      const [from, to] = yield* Effect.all(
+        [
+          readCheckpointMetadata(input.cwd, input.fromCheckpointRef),
+          readCheckpointMetadata(input.cwd, input.toCheckpointRef),
+        ],
+        { concurrency: 2 },
+      );
+      if (Option.isNone(from.branches) || Option.isNone(to.branches)) return null;
+      const start = from.branches.value;
+      const end = to.branches.value;
+      if (
+        !from.head ||
+        !to.head ||
+        (start.branch === end.branch && (start.branch !== null || from.head === to.head))
+      )
+        return null;
+      let destination = end.branch === null ? undefined : start.heads[end.branch];
+      if (destination === undefined) {
+        const knownHeads = new Set([from.head, ...Object.values(start.heads)]);
+        const ancestry = yield* execute({
+          operation,
+          cwd: input.cwd,
+          args: ["rev-list", "--first-parent", to.head],
+          outputMode: "error",
+        });
+        destination = ancestry.stdout.split("\n").find((oid) => knownHeads.has(oid));
+      }
+      if (destination === from.head) return null;
+      if (destination === undefined) {
+        return yield* new VcsProcessExitError({
+          operation,
+          command: "git diff",
+          cwd: input.cwd,
+          exitCode: 1,
+          detail: "The destination branch has no recorded turn baseline.",
+        });
+      }
+      const dirty = yield* execute({
+        operation,
+        cwd: input.cwd,
+        args: ["diff", "--quiet", "--no-ext-diff", from.head, `${input.fromCheckpointRef}^{tree}`],
+        allowNonZeroExit: true,
+      });
+      if (dirty.exitCode === 0) return destination;
+      // Transplant only pre-existing edits in a scratch index; rollback keeps the original snapshot.
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const scratch = yield* fileSystem
+            .makeTempDirectoryScoped({ prefix: "t3-turn-diff-" })
+            .pipe(
+              Effect.mapError(
+                () =>
+                  new VcsProcessExitError({
+                    operation,
+                    command: "git diff",
+                    cwd: input.cwd,
+                    exitCode: 1,
+                    detail: "Cannot create a temporary diff index.",
+                  }),
+              ),
+            );
+          const root = yield* execute({
+            operation,
+            cwd: input.cwd,
+            args: ["rev-parse", "--show-toplevel"],
+          });
+          const env = {
+            ...(yield* HostProcess.Environment),
+            GIT_INDEX_FILE: path.join(scratch, "index"),
+          };
+          const patch = yield* execute({
+            operation,
+            cwd: input.cwd,
+            args: [
+              "-c",
+              "diff.relative=false",
+              "diff",
+              "--binary",
+              "--full-index",
+              "--no-renames",
+              "--no-ext-diff",
+              "--no-textconv",
+              ...PATCH_RENDER_PREFIX_ARGS,
+              from.head!,
+              input.fromCheckpointRef,
+            ],
+            maxOutputBytes: VcsDriver.CHECKPOINT_DIFF_MAX_OUTPUT_BYTES,
+            outputMode: "error",
+          });
+          yield* execute({
+            operation,
+            cwd: root.stdout.trim(),
+            env,
+            args: ["-c", "core.splitIndex=false", "read-tree", destination!],
+          });
+          const applied = yield* execute({
+            operation,
+            cwd: root.stdout.trim(),
+            env,
+            args: [
+              "-c",
+              "core.splitIndex=false",
+              "apply",
+              "--cached",
+              "--3way",
+              "--whitespace=nowarn",
+            ],
+            stdin: patch.stdout,
+            allowNonZeroExit: true,
+          });
+          if (applied.exitCode !== 0) {
+            return yield* new VcsProcessExitError({
+              operation,
+              command: "git apply",
+              cwd: input.cwd,
+              exitCode: applied.exitCode,
+              detail: "Pre-existing edits cannot be compared safely across this branch switch.",
+            });
+          }
+          const tree = yield* execute({
+            operation,
+            cwd: root.stdout.trim(),
+            env,
+            args: ["-c", "core.splitIndex=false", "write-tree"],
+          });
+          return tree.stdout.trim();
+        }),
+      );
+    },
+  );
+
+  const listBranchComparisons: VcsDriver.VcsCheckpointOps["listBranchComparisons"] = Effect.fn(
+    "GitVcsDriver.checkpoints.listBranchComparisons",
+  )(function* (input) {
+    const [from, to] = yield* Effect.all(
+      [
+        readCheckpointMetadata(input.cwd, input.fromCheckpointRef),
+        readCheckpointMetadata(input.cwd, input.toCheckpointRef),
+      ],
+      { concurrency: 2 },
+    );
+    if (Option.isNone(from.branches) || Option.isNone(to.branches)) return null;
+    const start = from.branches.value;
+    const end = to.branches.value;
+    const otherBranches = Object.entries(end.heads).filter(
+      ([name, oid]) => name !== end.branch && start.heads[name] !== oid,
+    );
+    if (start.branch === end.branch && otherBranches.length === 0) return null;
+    const comparisons: VcsDriver.CheckpointBranchComparison[] = [
+      {
+        branch: end.branch?.replace(/^refs\/heads\//, "") ?? "Detached HEAD",
+        fromRevision: (yield* branchDiffBaseline(input)) ?? input.fromCheckpointRef,
+        toRevision: input.toCheckpointRef,
+      },
+    ];
+    for (const [name, oid] of otherBranches) {
+      let baseline = name === start.branch ? input.fromCheckpointRef : start.heads[name];
+      if (baseline === undefined) {
+        const knownHeads = new Set([from.head, ...Object.values(start.heads)]);
+        const ancestry = yield* execute({
+          operation: "GitVcsDriver.checkpoints.diffCheckpoints",
+          cwd: input.cwd,
+          args: ["rev-list", "--first-parent", oid],
+          outputMode: "error",
+        });
+        baseline = ancestry.stdout.split("\n").find((head) => knownHeads.has(head));
+      }
+      if (baseline === undefined)
+        return yield* new VcsProcessExitError({
+          operation: "GitVcsDriver.checkpoints.diffCheckpoints",
+          command: "git diff",
+          cwd: input.cwd,
+          exitCode: 1,
+          detail: "A changed branch has no recorded turn baseline.",
+        });
+      comparisons.push({
+        branch: name.replace(/^refs\/heads\//, ""),
+        fromRevision: baseline,
+        toRevision: oid,
+      });
+    }
+    return comparisons;
+  });
+
   const checkpoints: VcsDriver.VcsCheckpointOps = {
+    listBranchComparisons,
     captureCheckpoint: Effect.fn("GitVcsDriver.checkpoints.captureCheckpoint")(function* (input) {
       const operation = VcsProcess.CHECKPOINT_CAPTURE_OPERATION;
       // Scratch split-index writes can expire sharedindex files still used by the real index.
@@ -1292,8 +1513,27 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           });
         }
 
-        const message = `t3 checkpoint ref=${input.checkpointRef}`;
-        // HEAD is the parent so listAuthoredPaths can see how HEAD moved between checkpoints.
+        const headsResult = yield* execute({
+          operation,
+          cwd: input.cwd,
+          args: ["for-each-ref", "--format=%(HEAD)%09%(refname)%09%(objectname)", "refs/heads/"],
+          outputMode: "error",
+        });
+        const branches: { branch: string | null; heads: Record<string, string> } = {
+          branch: null,
+          heads: {},
+        };
+        for (const line of headsResult.stdout.trimEnd().split("\n")) {
+          const [current, name, oid] = line.split("\t");
+          if (name === undefined || oid === undefined) continue;
+          branches.heads[name] = oid;
+          if (current === "*") branches.branch = name;
+        }
+        const encodedBranches = yield* Schema.encodeEffect(checkpointBranchesCodec)(branches).pipe(
+          Effect.orDie,
+        );
+        const message = `t3 checkpoint ref=${input.checkpointRef}\n\n${checkpointBranchesPrefix}${encodedBranches}`;
+        // First parent records HEAD; additional parents keep branch baselines alive after rebase or pruning.
         const commitTreeResult = yield* execute({
           operation,
           cwd: input.cwd,
@@ -1301,7 +1541,17 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
             ...durableWrite,
             "commit-tree",
             treeOid,
-            ...(headExists ? ["-p", "HEAD"] : []),
+            ...(headExists
+              ? [
+                  "-p",
+                  "HEAD",
+                  ...[...new Set(Object.values(branches.heads))].flatMap((oid) =>
+                    oid === (branches.branch === null ? undefined : branches.heads[branches.branch])
+                      ? []
+                      : ["-p", oid],
+                  ),
+                ]
+              : []),
             "-m",
             message,
           ],
@@ -1485,6 +1735,22 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         }
       }
 
+      const selectedBranch =
+        input.branch === undefined
+          ? undefined
+          : (yield* listBranchComparisons(input))?.find((entry) => entry.branch === input.branch);
+      if (input.branch !== undefined && selectedBranch === undefined) {
+        return yield* new VcsProcessExitError({
+          operation,
+          command: "git diff",
+          cwd: input.cwd,
+          exitCode: 1,
+          detail: "The requested turn branch is unavailable.",
+        });
+      }
+      const normalizedBaseline =
+        selectedBranch?.fromRevision ??
+        (yield* branchDiffBaseline({ ...input, fromCheckpointRef: fromRevision }));
       const result = yield* execute({
         operation,
         cwd: input.cwd,
@@ -1502,8 +1768,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
           "--submodule=short",
           ...PATCH_RENDER_PREFIX_ARGS,
           ...(input.ignoreWhitespace ? ["--ignore-all-space"] : []),
-          `${fromRevision}^{commit}`,
-          `${input.toCheckpointRef}^{commit}`,
+          `${normalizedBaseline ?? fromRevision}^{tree}`,
+          `${selectedBranch?.toRevision ?? input.toCheckpointRef}^{tree}`,
           // Paths are repository-relative, while cwd can be a subdirectory.
           ...(input.filePaths
             ? ["--", ...input.filePaths.map((file) => `:(top,literal)${file}`)]
@@ -1529,6 +1795,7 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
 
     listAuthoredPaths: Effect.fn("GitVcsDriver.checkpoints.listAuthoredPaths")(function* (input) {
       const operation = "GitVcsDriver.checkpoints.listAuthoredPaths";
+      if ((yield* branchDiffBaseline(input)) !== null) return null;
       const heads = yield* execute({
         operation,
         cwd: input.cwd,
@@ -1541,7 +1808,8 @@ export const makeVcsDriverShape = Effect.fn("makeGitVcsDriverShape")(function* (
         ],
       });
       const [fromLine = "", toLine = ""] = heads.stdout.trimEnd().split("\n");
-      const [startHead = "", capturedAt = ""] = fromLine.split(" ");
+      const [startHead = ""] = fromLine.split(" ");
+      const capturedAt = fromLine.split(" ").at(-1) ?? "";
       const [endHead = ""] = toLine.split(" ");
       if (startHead === "" || endHead === "" || startHead === endHead) {
         return null;

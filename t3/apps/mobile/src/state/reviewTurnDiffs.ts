@@ -17,6 +17,16 @@ export function lastReviewTurnDiffsAtom(environmentId: EnvironmentId, threadId: 
   return lastTurnDiffsFamily(JSON.stringify([environmentId, threadId]));
 }
 
+const branchDiffsFamily = Atom.family((key: string) =>
+  Atom.make<Readonly<Record<number, NonNullable<OrchestrationGetTurnDiffResult["branchDiffs"]>>>>(
+    {},
+  ).pipe(Atom.keepAlive, Atom.withLabel(`mobile:review:turn-branches:${key}`)),
+);
+
+export function lastReviewTurnBranchDiffsAtom(environmentId: EnvironmentId, threadId: ThreadId) {
+  return branchDiffsFamily(JSON.stringify([environmentId, threadId]));
+}
+
 export const recordReviewTurnDiffAnswer = (
   target: {
     readonly environmentId: EnvironmentId;
@@ -31,6 +41,11 @@ export const recordReviewTurnDiffAnswer = (
     if (target.input.ignoreWhitespace === true || value.fromTurnCount !== value.toTurnCount - 1) {
       return;
     }
+    const branchesAtom = lastReviewTurnBranchDiffsAtom(target.environmentId, value.threadId);
+    registry.set(branchesAtom, {
+      ...registry.get(branchesAtom),
+      [value.toTurnCount]: value.branchDiffs ?? [],
+    });
     const atom = lastReviewTurnDiffsAtom(target.environmentId, value.threadId);
     const current = registry.get(atom);
     if (current[value.toTurnCount] === value.diff) return;

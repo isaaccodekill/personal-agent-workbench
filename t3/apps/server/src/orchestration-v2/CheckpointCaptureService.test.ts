@@ -276,6 +276,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                         IdAllocator.layer,
                         NodeCrypto.layer,
                         Layer.mock(CheckpointStore.CheckpointStore)({
+                          listBranchComparisons: () => Effect.succeed(null),
                           listAuthoredPaths: () => Effect.succeed(null),
                           isGitRepository: () => Effect.succeed(true),
                           captureCheckpoint: () => Effect.void,
@@ -644,6 +645,7 @@ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
                       hasCheckpointRef: () => Effect.succeed(true),
                       captureCheckpoint: () => Effect.void,
                       diffCheckpoints: () => Effect.succeed(""),
+                      listBranchComparisons: () => Effect.succeed(null),
                       listAuthoredPaths: () => Effect.succeed(null),
                     }),
                   ),

@@ -19,6 +19,7 @@ export interface RestoreCheckpointInput {
 }
 
 export interface DiffCheckpointsInput {
+  readonly branch?: string;
   readonly cwd: string;
   readonly fromCheckpointRef: CheckpointRef;
   readonly toCheckpointRef: CheckpointRef;
@@ -45,6 +46,8 @@ export interface DeleteCheckpointRefsInput {
 export class CheckpointStore extends Context.Service<
   CheckpointStore,
   {
+    readonly listBranchComparisons: VcsCheckpointOps["listBranchComparisons"];
+
     readonly isGitRepository: (cwd: string) => Effect.Effect<boolean, CheckpointStoreError>;
 
     readonly captureCheckpoint: (
@@ -132,7 +135,14 @@ export const make = Effect.gen(function* () {
     return yield* checkpoints.deleteCheckpointRefs(input);
   });
 
+  const listBranchComparisons: VcsCheckpointOps["listBranchComparisons"] = Effect.fn(
+    "CheckpointStore.listBranchComparisons",
+  )(function* (input) {
+    return yield* (yield* resolveCheckpoints(input.cwd)).listBranchComparisons(input);
+  });
+
   return CheckpointStore.of({
+    listBranchComparisons,
     isGitRepository,
     captureCheckpoint,
     hasCheckpointRef,

@@ -161,6 +161,10 @@ export const checkpointRefForScopeOrdinal = Effect.fn("checkpointRefForScopeOrdi
   },
 );
 
+export function checkpointTurnStartRef(checkpointRef: CheckpointRef): CheckpointRef {
+  return CheckpointRef.make(`${checkpointRef}-start`);
+}
+
 function checkpointIdForScopeOrdinal(
   idAllocator: IdAllocator.IdAllocatorV2["Service"],
   input: {
@@ -262,6 +266,22 @@ export const layer: Layer.Layer<
             scopeId: input.scope.id,
             ordinalWithinScope: input.ordinalWithinScope,
           });
+          const turnStartRef = checkpointTurnStartRef(
+            yield* checkpointRefFor({
+              scopeId: input.scope.id,
+              ordinalWithinScope: input.ordinalWithinScope + 1,
+            }),
+          );
+          if (
+            !(yield* checkpointStore.hasCheckpointRef({
+              cwd: input.scope.cwd,
+              checkpointRef: turnStartRef,
+            }))
+          ) {
+            yield* checkpointStore
+              .captureCheckpoint({ cwd: input.scope.cwd, checkpointRef: turnStartRef })
+              .pipe(Effect.catchTags({ VcsUnsupportedOperationError: () => Effect.void }));
+          }
           const exists = yield* checkpointStore.hasCheckpointRef({
             cwd: input.scope.cwd,
             checkpointRef,
@@ -436,49 +456,82 @@ export const layer: Layer.Layer<
                 }).pipe(Effect.as(false)),
               ),
             );
+          const turnStartRef = checkpointTurnStartRef(checkpointRef);
+          const hasTurnStart = yield* checkpointStore
+            .hasCheckpointRef({
+              cwd: input.scope.cwd,
+              checkpointRef: turnStartRef,
+            })
+            .pipe(Effect.orElseSucceed(() => false));
           const refs = {
             cwd: input.scope.cwd,
-            fromCheckpointRef: previousCheckpointRef,
+            fromCheckpointRef: hasTurnStart ? turnStartRef : previousCheckpointRef,
             toCheckpointRef: checkpointRef,
           };
           // A pull or rebase can change thousands of files the turn did not write.
-          const files = previousExists
-            ? yield* Effect.all([
-                checkpointStore.diffCheckpoints({
-                  ...refs,
-                  fallbackFromToHead: false,
-                  ignoreWhitespace: false,
-                  format: "numstat",
-                }),
-                checkpointStore.listAuthoredPaths(refs).pipe(
-                  Effect.catch((cause) =>
-                    Effect.logWarning("orchestration V2 checkpoint authored paths failed", {
-                      scopeId: input.scope.id,
-                      checkpointRef,
-                      cause: String(cause),
-                    }).pipe(Effect.as(null)),
-                  ),
-                ),
-              ]).pipe(
-                Effect.map(([diff, authoredPaths]) =>
-                  parseTurnDiffFilesFromNumstat(diff)
-                    .filter((file) => !isGitImport(file, authoredPaths))
-                    .map((file) => ({
-                      path: file.path,
-                      kind: "modified",
-                      additions: file.additions,
-                      deletions: file.deletions,
-                    })),
-                ),
-                Effect.catch((cause) =>
-                  Effect.logWarning("orchestration V2 checkpoint diff summary failed", {
-                    scopeId: input.scope.id,
-                    checkpointRef,
-                    cause: String(cause),
-                  }).pipe(Effect.as([])),
-                ),
-              )
-            : [];
+          const branchComparisons =
+            previousExists || hasTurnStart
+              ? yield* checkpointStore.listBranchComparisons(refs)
+              : null;
+          const files =
+            branchComparisons !== null
+              ? yield* Effect.forEach(branchComparisons, ({ branch }) =>
+                  checkpointStore
+                    .diffCheckpoints({
+                      ...refs,
+                      branch,
+                      ignoreWhitespace: false,
+                      format: "numstat",
+                    })
+                    .pipe(
+                      Effect.map((diff) =>
+                        parseTurnDiffFilesFromNumstat(diff).map((file) => ({
+                          path: file.path,
+                          branch,
+                          kind: "modified",
+                          additions: file.additions,
+                          deletions: file.deletions,
+                        })),
+                      ),
+                    ),
+                ).pipe(Effect.map((groups) => groups.flat()))
+              : previousExists || hasTurnStart
+                ? yield* Effect.all([
+                    checkpointStore.diffCheckpoints({
+                      ...refs,
+                      fallbackFromToHead: false,
+                      ignoreWhitespace: false,
+                      format: "numstat",
+                    }),
+                    checkpointStore.listAuthoredPaths(refs).pipe(
+                      Effect.catch((cause) =>
+                        Effect.logWarning("orchestration V2 checkpoint authored paths failed", {
+                          scopeId: input.scope.id,
+                          checkpointRef,
+                          cause: String(cause),
+                        }).pipe(Effect.as(null)),
+                      ),
+                    ),
+                  ]).pipe(
+                    Effect.map(([diff, authoredPaths]) =>
+                      parseTurnDiffFilesFromNumstat(diff)
+                        .filter((file) => !isGitImport(file, authoredPaths))
+                        .map((file) => ({
+                          path: file.path,
+                          kind: "modified",
+                          additions: file.additions,
+                          deletions: file.deletions,
+                        })),
+                    ),
+                    Effect.catch((cause) =>
+                      Effect.logWarning("orchestration V2 checkpoint diff summary failed", {
+                        scopeId: input.scope.id,
+                        checkpointRef,
+                        cause: String(cause),
+                      }).pipe(Effect.as([])),
+                    ),
+                  )
+                : [];
 
           return makeCheckpoint({
             id: checkpointId,
@@ -546,7 +599,10 @@ export const layer: Layer.Layer<
         input.scope.cwd,
         checkpointStore.deleteCheckpointRefs({
           cwd: input.scope.cwd,
-          checkpointRefs: input.checkpoints.map((checkpoint) => checkpoint.ref),
+          checkpointRefs: input.checkpoints.flatMap((checkpoint) => [
+            checkpoint.ref,
+            checkpointTurnStartRef(checkpoint.ref),
+          ]),
         }),
       ).pipe(
         Effect.mapError(

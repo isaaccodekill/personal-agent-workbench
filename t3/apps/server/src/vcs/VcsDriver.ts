@@ -25,6 +25,7 @@ export interface VcsRestoreCheckpointInput {
 export const CHECKPOINT_DIFF_MAX_OUTPUT_BYTES = 10_000_000;
 
 export interface VcsDiffCheckpointsInput {
+  readonly branch?: string;
   readonly cwd: string;
   readonly fromCheckpointRef: CheckpointRef;
   readonly toCheckpointRef: CheckpointRef;
@@ -48,7 +49,16 @@ export interface VcsDeleteCheckpointRefsInput {
   readonly checkpointRefs: ReadonlyArray<CheckpointRef>;
 }
 
+export interface CheckpointBranchComparison {
+  readonly branch: string;
+  readonly fromRevision: string;
+  readonly toRevision: string;
+}
+
 export interface VcsCheckpointOps {
+  readonly listBranchComparisons: (
+    input: VcsListAuthoredPathsInput,
+  ) => Effect.Effect<ReadonlyArray<CheckpointBranchComparison> | null, VcsError>;
   readonly captureCheckpoint: (input: VcsCaptureCheckpointInput) => Effect.Effect<void, VcsError>;
   readonly hasCheckpointRef: (
     input: Omit<VcsRestoreCheckpointInput, "fallbackToHead">,
