@@ -57,6 +57,11 @@ it("remaps imported identities and bindings so adding a scene twice cannot overw
 });
 
 it("keeps sequence messages on their lifelines instead of binding to participant headers", async () => {
+  const flowchart = await renderMermaid(
+    'flowchart TD\n  Q --> S\n  subgraph R["1. Research"]\n    S --> F\n  end',
+  );
+  expect(flowchart.elements.some((element) => element.type === "image")).toBe(false);
+  expect(flowchart.elements.some((element) => element.type === "arrow")).toBe(true);
   const parsed = await renderMermaid(`sequenceDiagram
     participant U as You
     participant C as Canvas

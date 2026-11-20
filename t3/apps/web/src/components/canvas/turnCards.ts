@@ -38,7 +38,8 @@ export function canvasTurnCards(rows: readonly Row[], messageId: string): Canvas
       item.status !== "completed"
     )
       return [];
-    const match = item.toolName?.match(/(?:^|__)canvas_(create|propose_update)$/);
+    // Providers name MCP tools "mcp__t3__canvas_create", "t3-code.canvas_create", or bare.
+    const match = item.toolName?.match(/(?:^|__|[.:/])canvas_(create|propose_update)$/);
     if (!match) return [];
     let input = item.input;
     if (typeof input === "string") {

@@ -2,6 +2,7 @@ import { restoreElements } from "@excalidraw/excalidraw";
 import { randomUUID } from "../../lib/utils";
 import type { ExcalidrawElement } from "@excalidraw/excalidraw/element/types";
 import type { BinaryFiles } from "@excalidraw/excalidraw/types";
+import { plainDiagramText, styleFlowchartElement } from "./mermaidStyle";
 
 export function parseExcalidraw(source: string) {
   if (source.length > 500_000) throw new Error("Diagram is too large.");
@@ -104,12 +105,21 @@ export async function renderMermaid(source: string) {
     },
   };
   const parsed = await parseMermaidToExcalidraw(source, config);
-  parsed.elements = parsed.elements.map((element) => ({
-    ...element,
-    roughness: 0,
-    fontFamily: 2,
-    ...("label" in element && element.label ? { label: { ...element.label, fontFamily: 2 } } : {}),
-  }));
+  const flowchart = /^\s*(?:flowchart|graph)\b/m.test(source);
+  parsed.elements = parsed.elements.map((element) => {
+    const styled = flowchart ? styleFlowchartElement(element) : element;
+    return {
+      ...styled,
+      roughness: 0,
+      fontFamily: 2,
+      ...("text" in styled && typeof styled.text === "string"
+        ? { text: plainDiagramText(styled.text) }
+        : {}),
+      ...("label" in styled && styled.label
+        ? { label: { ...styled.label, text: plainDiagramText(styled.label.text), fontFamily: 2 } }
+        : {}),
+    };
+  });
   if (/^\s*sequenceDiagram\b/m.test(source)) {
     // Sequence messages cross lifelines; binding to actor headers makes history snap them upward.
     parsed.elements = parsed.elements.map((element) =>
