@@ -9,8 +9,11 @@ On web and desktop, **New thread** opens the project picker when you have more t
 open project in the default or project-grouped sidebar. Archived projects don't count. **Shift-click** to start in
 the current project, or use a project's own new-thread action. A new thread carries
 your model and mode selections, unless the destination project has its own model default.
-Its branch and workspace mode come from your configured defaults. To continue in
-an existing worktree, use **New thread in this worktree** from the branch toolbar.
+Its branch and workspace mode come from your configured defaults. Before sending the
+first message, choose **Local** to use the current checkout and its uncommitted changes,
+or **New worktree** to create a separate checkout from the selected branch. The new
+worktree is created when you send; uncommitted changes remain in the original checkout.
+To continue in an existing worktree, use **New thread in this worktree** from the branch toolbar.
 
 On mobile, **New thread** starts in the current thread's project, or else in the
 last project you opened or chose on that device. If neither is available, the
