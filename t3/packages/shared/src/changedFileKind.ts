@@ -81,7 +81,9 @@ export function classifyChangedFile(path: string): ChangedFileKind {
   if (GENERATED_FILES.has(name.toLowerCase()) || GENERATED_NAME.test(name) || inDir(GENERATED_DIRS))
     return "generated";
   if (MOCK_NAME.test(name) || inDir(MOCK_DIRS)) return "mocks";
-  if (TEST_NAME.test(name) || CLASS_TEST_NAME.test(name) || inDir(TEST_DIRS)) return "tests";
+  if (TEST_NAME.test(name) || CLASS_TEST_NAME.test(name)) return "tests";
+  // Prose is docs even under a test folder: many repositories keep design specs in specs/.
   if (DOCS_NAME.test(name) && !NOT_DOCS_NAME.test(name)) return "docs";
+  if (inDir(TEST_DIRS)) return "tests";
   return "code";
 }
