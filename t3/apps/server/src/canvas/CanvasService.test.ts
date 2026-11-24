@@ -90,3 +90,47 @@ it.effect("persists diagrams and refuses stale updates without losing comments",
     expect(other.diagrams).toEqual([]);
   }).pipe(Effect.provide(layer)),
 );
+
+it.effect("refuses Mermaid that cannot be drawn and returns the parse error", () =>
+  Effect.gen(function* () {
+    const service = yield* CanvasService.CanvasService;
+    const threadId = ThreadId.make("canvas-syntax-test");
+    // A semicolon ends a sequence statement, so this note leaves "open" as a broken message.
+    const broken = {
+      threadId,
+      id: "lifecycle",
+      title: "Lifecycle",
+      format: "mermaid" as const,
+      source:
+        "sequenceDiagram\n  Note over Model,App: BEFORE: Inventory is open; command is offered\n  User->>Model: Visualize",
+    };
+    const refused = yield* service.create(broken).pipe(Effect.flip);
+    expect(refused.message).toContain("does not parse");
+    expect(refused.message).toContain("Parse error on line");
+    expect((yield* service.read(threadId)).diagrams).toEqual([]);
+
+    for (const source of [
+      "sequenceDiagram\n  Note over Model,App: Inventory is open, command is offered\n  User->>Model: Visualize",
+      'flowchart TD\n  A["first<br>line"] --> B',
+      "classDiagram\n  class Command\n  Command <|-- Inventory",
+    ]) {
+      yield* service.create({ ...broken, id: source.split("\n")[0]!, source });
+    }
+    const created = yield* service.read(threadId);
+    expect(created.diagrams).toHaveLength(3);
+
+    const update = {
+      threadId,
+      id: "bad-update",
+      diagramId: created.diagrams[0]!.id,
+      baseRevision: created.diagrams[0]!.revision,
+      format: "mermaid" as const,
+      source: broken.source,
+    };
+    expect((yield* service.propose(update).pipe(Effect.flip)).message).toContain("does not parse");
+    expect((yield* service.read(threadId)).updates).toEqual([]);
+
+    // Excalidraw scenes are not Mermaid and are stored as given.
+    yield* service.create({ ...broken, id: "scene", format: "excalidraw", source: "{}" });
+  }).pipe(Effect.provide(layer)),
+);

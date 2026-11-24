@@ -19,6 +19,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
+import { mermaidSyntaxError } from "./mermaidSyntax.ts";
 
 type Result = Effect.Effect<CanvasDocument, CanvasError>;
 export class CanvasService extends Context.Service<
@@ -37,6 +38,20 @@ export class CanvasService extends Context.Service<
 const decodeDocument = Schema.decodeEffect(Schema.fromJsonString(CanvasDocument));
 const encodeDocument = Schema.encodeEffect(Schema.fromJsonString(CanvasDocument));
 const isCanvasError = Schema.is(CanvasError);
+
+// The canvas renders Mermaid in the browser, so a source that does not parse saves as a blank
+// board. Refusing it here returns the parse error to the agent, which can correct and retry.
+const requireRenderableSource = Effect.fn("CanvasService.requireRenderableSource")(function* (
+  format: string,
+  source: string,
+) {
+  if (format !== "mermaid") return;
+  const problem = yield* mermaidSyntaxError(source);
+  if (problem === undefined) return;
+  return yield* new CanvasError({
+    message: `This Mermaid source does not parse, so the canvas cannot draw it. Fix it and retry. Inside a sequenceDiagram, a semicolon ends a statement, even inside a Note or message text.\n${problem}`,
+  });
+});
 
 const empty: CanvasDocument = { revision: 0, diagrams: [], updates: [], pins: [], scene: "" };
 const make = Effect.gen(function* () {
@@ -87,8 +102,11 @@ const make = Effect.gen(function* () {
         ),
       );
   });
-  const create = Effect.fn("CanvasService.create")((input: typeof CanvasCreateInput.Type) =>
-    mutate(input.threadId, (doc) => {
+  const create = Effect.fn("CanvasService.create")(function* (
+    input: typeof CanvasCreateInput.Type,
+  ) {
+    yield* requireRenderableSource(input.format, input.source);
+    return yield* mutate(input.threadId, (doc) => {
       const existing = doc.diagrams.find((d) => d.id === input.id);
       if (existing) {
         if (existing.source === input.source && existing.format === input.format) return doc;
@@ -109,10 +127,13 @@ const make = Effect.gen(function* () {
           },
         ],
       };
-    }),
-  );
-  const propose = Effect.fn("CanvasService.propose")((input: typeof CanvasProposeInput.Type) =>
-    mutate(input.threadId, (doc) => {
+    });
+  });
+  const propose = Effect.fn("CanvasService.propose")(function* (
+    input: typeof CanvasProposeInput.Type,
+  ) {
+    yield* requireRenderableSource(input.format, input.source);
+    return yield* mutate(input.threadId, (doc) => {
       const existing = doc.updates.find((p) => p.id === input.id);
       if (existing) {
         if (
@@ -144,8 +165,8 @@ const make = Effect.gen(function* () {
           },
         ],
       };
-    }),
-  );
+    });
+  });
   const decide = Effect.fn("CanvasService.decide")((input: typeof CanvasDecisionInput.Type) =>
     mutate(input.threadId, (doc) => {
       const proposal = doc.updates.find((p) => p.id === input.id);
