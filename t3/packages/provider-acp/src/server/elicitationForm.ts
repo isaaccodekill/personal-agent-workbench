@@ -135,6 +135,37 @@ function optionValue(option: Option): string {
   return option.value ?? option.label;
 }
 
+/**
+ * Agents such as OMP add an optional free-text property beside each choice for an
+ * "Other" answer, titled "<choice title> — Other". Asked separately, it became a
+ * second step that blocked Submit while blank, so it is folded into its choice:
+ * typing in the choice's answer box fills it instead.
+ */
+function otherCompanions(
+  properties: ReadonlyArray<readonly [string, Record<string, unknown> | undefined]>,
+  required: ReadonlySet<string>,
+): Map<string, string> {
+  const titles = new Map<string, string>();
+  for (const [id, property] of properties) {
+    const title = text(property?.title);
+    const isChoice =
+      property?.type === "array" ||
+      (property?.type === "string" && (property.enum ?? property.oneOf ?? undefined) !== undefined);
+    if (title !== undefined && isChoice) titles.set(title, id);
+  }
+  const companions = new Map<string, string>();
+  for (const [id, property] of properties) {
+    const match = /^(.*\S)\s+[—-]\s+Other$/.exec(text(property?.title) ?? "");
+    const choiceId = match?.[1] === undefined ? undefined : titles.get(match[1]);
+    const plainText =
+      property?.type === "string" && (property.enum ?? property.oneOf ?? undefined) === undefined;
+    if (choiceId !== undefined && plainText && !required.has(id) && !companions.has(choiceId)) {
+      companions.set(choiceId, id);
+    }
+  }
+  return companions;
+}
+
 function typedAnswer(
   field: Field,
   answer: unknown,
@@ -189,18 +220,24 @@ export function parseElicitationForm(
   );
   const fields = new Map<string, Field>();
   const questions: OrchestrationV2UserInputQuestion[] = [];
-  for (const [id, value] of Object.entries(unknownRecord(schema?.properties) ?? {})) {
-    const property = unknownRecord(value);
+  const properties = Object.entries(unknownRecord(schema?.properties) ?? {}).map(
+    ([id, value]) => [id, unknownRecord(value)] as const,
+  );
+  const companions = otherCompanions(properties, required);
+  const folded = new Set(companions.values());
+  for (const [id, property] of properties) {
     const parsed = property === undefined ? undefined : parseField(property);
     // Question ids must survive the contract's trim to round-trip answers.
     if (property === undefined || parsed === undefined || text(id) !== id) return undefined;
     fields.set(id, parsed.field);
+    if (folded.has(id)) continue;
+    const acceptsOther = companions.has(id);
     questions.push({
       id,
       header: text(property.title) ?? `Question ${questions.length + 1}`,
       question: text(property.description) ?? message,
       options: parsed.options,
-      ...(parsed.field.kind === "text" || parsed.field.kind === "number"
+      ...(parsed.field.kind === "text" || parsed.field.kind === "number" || acceptsOther
         ? {}
         : { allowCustomAnswer: false }),
       ...(parsed.field.kind === "multiChoice" ? { multiSelect: true } : {}),
@@ -209,11 +246,31 @@ export function parseElicitationForm(
   return {
     questions,
     content: (answers) => {
+      // T3 sends a typed answer as one string in place of the selection; when it is not one
+      // of the choice's options it belongs to the choice's "Other" companion.
+      const routed: Record<string, unknown> = Object.fromEntries(Object.entries(answers));
+      const answeredByOther = (choiceId: string) => {
+        const otherId = companions.get(choiceId);
+        return otherId !== undefined && Object.hasOwn(routed, otherId);
+      };
+      for (const [choiceId, otherId] of companions) {
+        const answer = routed[choiceId];
+        const field = fields.get(choiceId);
+        if (field === undefined || typeof answer !== "string" || answer.trim().length === 0)
+          continue;
+        const asSelection = field.kind === "multiChoice" ? [answer] : answer;
+        if (typedAnswer(field, asSelection) !== undefined) {
+          routed[choiceId] = asSelection;
+          continue;
+        }
+        routed[otherId] = answer.trim();
+        delete routed[choiceId];
+      }
       const entries: Array<[string, EffectAcpSchema.ElicitationContentValue]> = [];
       for (const [id, field] of fields) {
-        const typed = Object.hasOwn(answers, id) ? typedAnswer(field, answers[id]) : undefined;
+        const typed = Object.hasOwn(routed, id) ? typedAnswer(field, routed[id]) : undefined;
         if (typed !== undefined) entries.push([id, typed]);
-        else if (required.has(id)) return undefined;
+        else if (required.has(id) && !answeredByOther(id)) return undefined;
       }
       // Own properties for every field, `__proto__` included; assigning to
       // `{}` would hit its inherited setter instead.
