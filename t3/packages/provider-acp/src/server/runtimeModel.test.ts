@@ -1443,6 +1443,29 @@ describe("extractMcpToolCallIdentity", () => {
     expect(extractMcpToolCallIdentity(docRead), "doc read").toBeUndefined();
   });
 
+  // regression: OMP canvas_create writes rendered as plain commands, so no canvas card appeared.
+  it("recovers T3 identity from OMP canvas device writes", () => {
+    const args = {
+      id: "who-checks",
+      title: "Who checks whether the command applied?",
+      format: "mermaid",
+      source: "sequenceDiagram\n  Model->>FE: Request",
+    };
+    const toolCall = toolCallFromUpdate({
+      sessionUpdate: "tool_call",
+      toolCallId: "omp-canvas-1",
+      title: "Drawing model versus runtime sequence",
+      kind: "execute",
+      status: "pending",
+      rawInput: { path: "xd://mcp__t3_code_canvas_create", content: JSON.stringify(args) },
+    });
+    expect(extractMcpToolCallIdentity(toolCall)).toEqual({
+      server: "t3-code",
+      tool: "canvas_create",
+      input: args,
+    });
+  });
+
   it("does not claim an agent's own tool that shares a T3 tool name", () => {
     const toolCall = toolCallFromUpdate({
       sessionUpdate: "tool_call",

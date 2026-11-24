@@ -68,7 +68,8 @@ export type T3McpToolSummaryAction =
   | "browser"
   | "device"
   | "html-preview"
-  | "html-render";
+  | "html-render"
+  | "canvas";
 
 export interface T3McpToolDefinition {
   readonly displayName: string;
@@ -372,6 +373,10 @@ const T3_MCP_TOOLS: Readonly<Record<string, T3McpToolDefinition>> = {
   t3_thread_send_attachments: tool(["Send", "Sending", "Sent", "attachments"], "attachment-send"),
   html_preview: tool(["Preview", "Previewing", "Previewed", "an HTML page"], "html-preview"),
   html_render: tool(["Render", "Rendering", "Rendered", "an HTML page"], "html-render"),
+  canvas_read: tool(["Read", "Reading", "Read", "the canvas"], "canvas"),
+  canvas_create: tool(["Draw", "Drawing", "Drew", "a canvas diagram"], "canvas"),
+  canvas_propose_update: tool(["Propose", "Proposing", "Proposed", "a canvas update"], "canvas"),
+  canvas_reply: tool(["Reply", "Replying", "Replied", "on the canvas"], "canvas"),
 };
 
 export const T3_MCP_TOOL_NAMES: ReadonlySet<string> = new Set(Object.keys(T3_MCP_TOOLS));
