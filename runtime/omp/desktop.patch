@@ -98,6 +98,60 @@ index 1e1d595..0deaadd 100644
 +For explicit switching use `computer.interact({ window: { id: "observed-window-id" }, action: "activate" })`. An existing foreground grant is required; this helper never requests or renews one. Success requires fresh foreground focus. Background presses verify the expected value and do not require foreground focus.
 +
 +Results separate `permission`, `target`, `ready`, `delivery` (`not_sent`, `sent`, or `unknown`), `stage`, `status`, `error`, and `observation`. Errors preserve their native message. An uncertain action is observed but never replayed. Failed or unconfirmed interactions release held foreground control. Interruption propagates through the existing worker cancellation and grant cleanup; no observation or retry follows an interrupt. Continue using the existing helpers for gestures and other operations.
+diff --git a/packages/ai/src/providers/openai-completions.ts b/packages/ai/src/providers/openai-completions.ts
+index 731ebde..d9349d2 100644
+--- a/packages/ai/src/providers/openai-completions.ts
++++ b/packages/ai/src/providers/openai-completions.ts
+@@ -155,7 +155,11 @@ type OpenAICompletionsDeltaWithReasoningDetails = ChatCompletionChunk.Choice["de
+ 	reasoning_details?: unknown;
+ };
+ 
+-type GeminiMessageThoughtSignatureField = "thinking_signature" | "thought_signature" | "reasoning_signature";
++type GeminiMessageThoughtSignatureField =
++	| "thinking_signature"
++	| "thought_signature"
++	| "reasoning_signature"
++	| "reasoning_opaque";
+ 
+ type GeminiMessageThoughtSignature = {
+ 	field: GeminiMessageThoughtSignatureField;
+@@ -178,6 +182,9 @@ const GEMINI_MESSAGE_THOUGHT_SIGNATURE_FIELDS: readonly GeminiMessageThoughtSign
+ 	"thinking_signature",
+ 	"thought_signature",
+ 	"reasoning_signature",
++	// GitHub Copilot's Gemini models stream their encrypted reasoning here and
++	// accept it back on the assistant turn; dropping it discards the reasoning.
++	"reasoning_opaque",
+ ];
+ 
+ function getGeminiThoughtSignatureExtraContent(value: unknown): GeminiThoughtSignatureExtraContent | undefined {
+diff --git a/packages/ai/test/openai-completions-thought-signature.test.ts b/packages/ai/test/openai-completions-thought-signature.test.ts
+index 217d6df..a4e549b 100644
+--- a/packages/ai/test/openai-completions-thought-signature.test.ts
++++ b/packages/ai/test/openai-completions-thought-signature.test.ts
+@@ -24,7 +24,10 @@ const userMessage: Message = {
+ 
+ type SignatureShape =
+ 	| { type: "tool"; namespace: "google" | "vertex" }
+-	| { type: "message"; field: "thinking_signature" | "thought_signature" | "reasoning_signature" };
++	| {
++			type: "message";
++			field: "thinking_signature" | "thought_signature" | "reasoning_signature" | "reasoning_opaque";
++	  };
+ 
+ function sseResponse(delta: Record<string, unknown>, finishReason: "stop" | "tool_calls"): Response {
+ 	const chunks = [
+@@ -158,6 +161,10 @@ describe("OpenAI-compatible Gemini thought signatures", () => {
+ 		await expectThoughtSignatureRoundTrip({ type: "message", field: "reasoning_signature" });
+ 	});
+ 
++	it("round-trips GitHub Copilot's reasoning_opaque", async () => {
++		await expectThoughtSignatureRoundTrip({ type: "message", field: "reasoning_opaque" });
++	});
++
+ 	it("preserves both extra_content and a message-level signature together", async () => {
+ 		const payloads: unknown[] = [];
+ 		let requestIndex = 0;
 diff --git a/packages/coding-agent/CHANGELOG.md b/packages/coding-agent/CHANGELOG.md
 index 35a4eae..0ccbefa 100644
 --- a/packages/coding-agent/CHANGELOG.md
@@ -142,127 +196,6 @@ index 0b5d9f5..e68c63c 100644
  	capabilities: "read",
  	displays: "read",
  	display: "read",
-diff --git a/packages/coding-agent/src/tools/computer/prelude.js b/packages/coding-agent/src/tools/computer/prelude.js
-index c9f814d..b69c8e1 100644
---- a/packages/coding-agent/src/tools/computer/prelude.js
-+++ b/packages/coding-agent/src/tools/computer/prelude.js
-@@ -78,6 +78,7 @@
- 		"focus",
- 	];
- 	const desktopValueMethods = [
-+		"interact",
- 		"holdKeys",
- 		"holdMouse",
- 		"displays",
-diff --git a/packages/coding-agent/src/tools/computer/prelude.py b/packages/coding-agent/src/tools/computer/prelude.py
-index acafe3a..b140b77 100644
---- a/packages/coding-agent/src/tools/computer/prelude.py
-+++ b/packages/coding-agent/src/tools/computer/prelude.py
-@@ -344,6 +344,9 @@ def _make_computer():
-         async def _method(self, method, args, kwargs):
-             return await _call([_step(method, args, kwargs)])
- 
-+        async def interact(self, request):
-+            return await self._method("interact", (request,), {})
-+
-         async def displays(self, *args, **kwargs):
-             return await self._method("displays", args, kwargs)
- 
-diff --git a/packages/coding-agent/src/tools/computer/worker.ts b/packages/coding-agent/src/tools/computer/worker.ts
-index c602daf..10dbd9f 100644
---- a/packages/coding-agent/src/tools/computer/worker.ts
-+++ b/packages/coding-agent/src/tools/computer/worker.ts
-@@ -59,6 +59,7 @@ import {
- 	screenStateNotice,
- 	type ToolReply,
- } from "./protocol";
-+import { interact, type InteractionRequest } from "./interaction";
- import { describeWindowMiss, matchesWindowApp } from "./window-miss";
- 
- /** A native input call; resolves to its takeover focus report when it took over. */
-@@ -1775,6 +1776,34 @@ export class ComputerWorkerCore {
- 			focused: false,
- 		});
- 		return {
-+			interact: async (request: InteractionRequest) => {
-+				const context = getContext();
-+				guardRun(context, "interact");
-+				return interact(
-+					{
-+						signal: context.signal,
-+						capabilities: () => session.capabilities,
-+						controlActive: () => session.controlState().active,
-+						releaseControl: () => session.releaseControl(),
-+						check: () => {
-+							guardRun(getContext(), "interact");
-+						},
-+						resolve: async filter => {
-+							const { matches } = await listWindows(filter, context.signal);
-+							if (matches.length !== 1)
-+								throw new ToolError(
-+									`${matches.length === 0 ? "WindowNotFound" : "AmbiguousTarget"}: expected one window, found ${matches.length}`,
-+								);
-+							return makeWin(matches[0]!);
-+						},
-+						focused: async id =>
-+							(await nativeCall(context.signal, () => session.listWindows())).some(
-+								window => window.id === id && window.focused,
-+							),
-+					},
-+					request,
-+				);
-+			},
- 			capabilities: (): DesktopCapabilities => {
- 				const { signal } = getContext();
- 				throwIfAborted(signal);
-diff --git a/packages/coding-agent/test/tools/computer.test.ts b/packages/coding-agent/test/tools/computer.test.ts
-index 0e416bd..eb1a417 100644
---- a/packages/coding-agent/test/tools/computer.test.ts
-+++ b/packages/coding-agent/test/tools/computer.test.ts
-@@ -1461,6 +1461,28 @@ describe("computer prelude", () => {
- });
- 
- describe("computer worker round trips", () => {
-+	it("returns a post-action image and an unconfirmed result through the desktop interaction facade", async () => {
-+		const transport = new MemoryTransport();
-+		const native = new FakeNativeSession();
-+		new ComputerWorkerCore(transport, () => native);
-+		const result = await runWorker(
-+			transport,
-+			"interact",
-+			'return await desktop.interact({ window: { id: "42" }, action: "press", control: { role: "button" } })',
-+		);
-+		expect(result.ok).toBe(true);
-+		if (!result.ok) return;
-+		expect(result.payload.returnValue).toMatchObject({
-+			permission: true,
-+			target: "42",
-+			ready: true,
-+			delivery: "sent",
-+			status: "unconfirmed",
-+		});
-+		expect(result.payload.displays.filter(block => block.type === "image")).toHaveLength(1);
-+		expect(native.acquireCount).toBe(0);
-+	});
-+
- 	it("lists windows and returns screenshot caption, image, and detail through a fake native session", async () => {
- 		const transport = new MemoryTransport();
- 		const native = new FakeNativeSession();
-diff --git a/packages/natives/CHANGELOG.md b/packages/natives/CHANGELOG.md
-index 381e6b2..1e250eb 100644
---- a/packages/natives/CHANGELOG.md
-+++ b/packages/natives/CHANGELOG.md
-@@ -2,6 +2,10 @@
- 
- ## [Unreleased]
- 
-+### Fixed
-+
-+- macOS window focus now reads live WindowServer state, and raising a window confirms foreground focus before reporting success.
-+
- ## [18.18.6] - 2026-11-09
- 
- ### Fixed
 diff --git a/packages/coding-agent/src/tools/computer/interaction.ts b/packages/coding-agent/src/tools/computer/interaction.ts
 new file mode 100644
 index 0000000..7ce3fb7
@@ -393,6 +326,79 @@ index 0000000..7ce3fb7
 +		return { ...state(), status: "failed", error: error instanceof Error ? error.message : String(error) };
 +	}
 +}
+diff --git a/packages/coding-agent/src/tools/computer/prelude.js b/packages/coding-agent/src/tools/computer/prelude.js
+index c9f814d..b69c8e1 100644
+--- a/packages/coding-agent/src/tools/computer/prelude.js
++++ b/packages/coding-agent/src/tools/computer/prelude.js
+@@ -78,6 +78,7 @@
+ 		"focus",
+ 	];
+ 	const desktopValueMethods = [
++		"interact",
+ 		"holdKeys",
+ 		"holdMouse",
+ 		"displays",
+diff --git a/packages/coding-agent/src/tools/computer/prelude.py b/packages/coding-agent/src/tools/computer/prelude.py
+index acafe3a..b140b77 100644
+--- a/packages/coding-agent/src/tools/computer/prelude.py
++++ b/packages/coding-agent/src/tools/computer/prelude.py
+@@ -344,6 +344,9 @@ def _make_computer():
+         async def _method(self, method, args, kwargs):
+             return await _call([_step(method, args, kwargs)])
+ 
++        async def interact(self, request):
++            return await self._method("interact", (request,), {})
++
+         async def displays(self, *args, **kwargs):
+             return await self._method("displays", args, kwargs)
+ 
+diff --git a/packages/coding-agent/src/tools/computer/worker.ts b/packages/coding-agent/src/tools/computer/worker.ts
+index c602daf..10dbd9f 100644
+--- a/packages/coding-agent/src/tools/computer/worker.ts
++++ b/packages/coding-agent/src/tools/computer/worker.ts
+@@ -59,6 +59,7 @@ import {
+ 	screenStateNotice,
+ 	type ToolReply,
+ } from "./protocol";
++import { interact, type InteractionRequest } from "./interaction";
+ import { describeWindowMiss, matchesWindowApp } from "./window-miss";
+ 
+ /** A native input call; resolves to its takeover focus report when it took over. */
+@@ -1775,6 +1776,34 @@ export class ComputerWorkerCore {
+ 			focused: false,
+ 		});
+ 		return {
++			interact: async (request: InteractionRequest) => {
++				const context = getContext();
++				guardRun(context, "interact");
++				return interact(
++					{
++						signal: context.signal,
++						capabilities: () => session.capabilities,
++						controlActive: () => session.controlState().active,
++						releaseControl: () => session.releaseControl(),
++						check: () => {
++							guardRun(getContext(), "interact");
++						},
++						resolve: async filter => {
++							const { matches } = await listWindows(filter, context.signal);
++							if (matches.length !== 1)
++								throw new ToolError(
++									`${matches.length === 0 ? "WindowNotFound" : "AmbiguousTarget"}: expected one window, found ${matches.length}`,
++								);
++							return makeWin(matches[0]!);
++						},
++						focused: async id =>
++							(await nativeCall(context.signal, () => session.listWindows())).some(
++								window => window.id === id && window.focused,
++							),
++					},
++					request,
++				);
++			},
+ 			capabilities: (): DesktopCapabilities => {
+ 				const { signal } = getContext();
+ 				throwIfAborted(signal);
 diff --git a/packages/coding-agent/test/tools/computer-interaction.test.ts b/packages/coding-agent/test/tools/computer-interaction.test.ts
 new file mode 100644
 index 0000000..1000822
@@ -560,3 +566,51 @@ index 0000000..1000822
 +		expect(f.sends()).toBe(0);
 +	}
 +});
+diff --git a/packages/coding-agent/test/tools/computer.test.ts b/packages/coding-agent/test/tools/computer.test.ts
+index 0e416bd..eb1a417 100644
+--- a/packages/coding-agent/test/tools/computer.test.ts
++++ b/packages/coding-agent/test/tools/computer.test.ts
+@@ -1461,6 +1461,28 @@ describe("computer prelude", () => {
+ });
+ 
+ describe("computer worker round trips", () => {
++	it("returns a post-action image and an unconfirmed result through the desktop interaction facade", async () => {
++		const transport = new MemoryTransport();
++		const native = new FakeNativeSession();
++		new ComputerWorkerCore(transport, () => native);
++		const result = await runWorker(
++			transport,
++			"interact",
++			'return await desktop.interact({ window: { id: "42" }, action: "press", control: { role: "button" } })',
++		);
++		expect(result.ok).toBe(true);
++		if (!result.ok) return;
++		expect(result.payload.returnValue).toMatchObject({
++			permission: true,
++			target: "42",
++			ready: true,
++			delivery: "sent",
++			status: "unconfirmed",
++		});
++		expect(result.payload.displays.filter(block => block.type === "image")).toHaveLength(1);
++		expect(native.acquireCount).toBe(0);
++	});
++
+ 	it("lists windows and returns screenshot caption, image, and detail through a fake native session", async () => {
+ 		const transport = new MemoryTransport();
+ 		const native = new FakeNativeSession();
+diff --git a/packages/natives/CHANGELOG.md b/packages/natives/CHANGELOG.md
+index 381e6b2..1e250eb 100644
+--- a/packages/natives/CHANGELOG.md
++++ b/packages/natives/CHANGELOG.md
+@@ -2,6 +2,10 @@
+ 
+ ## [Unreleased]
+ 
++### Fixed
++
++- macOS window focus now reads live WindowServer state, and raising a window confirms foreground focus before reporting success.
++
+ ## [18.18.6] - 2026-11-09
+ 
+ ### Fixed
