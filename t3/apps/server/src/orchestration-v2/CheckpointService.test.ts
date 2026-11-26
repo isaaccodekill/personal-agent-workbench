@@ -7,6 +7,7 @@ import {
   RunId,
   ThreadId,
   type OrchestrationV2CheckpointScope,
+  VcsProcessExitError,
   VcsProcessTimeoutError,
   VcsUnsupportedOperationError,
 } from "@t3tools/contracts";
@@ -95,4 +96,63 @@ it.effect(
         }).pipe(Effect.provide(layerTest));
       }
     }),
+);
+
+it.effect("falls back to the plain diff when a branch comparison cannot be computed", () =>
+  Effect.gen(function* () {
+    const scope: OrchestrationV2CheckpointScope = {
+      id: CheckpointScopeId.make("checkpoint-scope:branch-switch"),
+      threadId: ThreadId.make("thread:branch-switch"),
+      runId: RunId.make("run:branch-switch:1"),
+      nodeId: NodeId.make("node:branch-switch:1"),
+      parentScopeId: null,
+      providerThreadId: ProviderThreadId.make("provider-thread:branch-switch"),
+      kind: "root_run",
+      ordinalWithinParent: 0,
+      advancesAppRunCount: true,
+      cwd: "/repo",
+      createdAt: DateTime.makeUnsafe("2026-11-26T00:00:00.000Z"),
+    };
+    const layerTest = CheckpointService.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          Layer.mock(CheckpointStore.CheckpointStore)({
+            isGitRepository: () => Effect.succeed(true),
+            hasCheckpointRef: () => Effect.succeed(true),
+            captureCheckpoint: () => Effect.void,
+            listAuthoredPaths: () => Effect.succeed(null),
+            listBranchComparisons: () =>
+              Effect.fail(
+                new VcsProcessExitError({
+                  operation: "test.branchDiffBaseline",
+                  command: "git apply",
+                  cwd: scope.cwd,
+                  exitCode: 1,
+                  detail: "Pre-existing edits cannot be compared safely across this branch switch.",
+                }),
+              ),
+            diffCheckpoints: () => Effect.succeed("3\t1\tTODO.toml\0"),
+          }),
+        ),
+      ),
+      Layer.provideMerge(NodeCrypto.layer),
+    );
+    const checkpoint = yield* CheckpointService.CheckpointServiceV2.use((checkpoints) =>
+      checkpoints.capture({
+        scope,
+        ordinalWithinScope: 1,
+        runId: scope.runId!,
+        nodeId: scope.nodeId!,
+        appRunOrdinal: 1,
+        capturedAt: scope.createdAt,
+      }),
+    ).pipe(Effect.provide(layerTest));
+
+    assert.strictEqual(checkpoint.status, "ready");
+    assert.deepEqual(
+      checkpoint.files.map((file) => file.path),
+      ["TODO.toml"],
+    );
+  }),
 );

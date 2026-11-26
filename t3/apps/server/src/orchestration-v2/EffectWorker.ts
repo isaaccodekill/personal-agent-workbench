@@ -483,6 +483,7 @@ export const layerExecutor: Layer.Layer<
                 threadId: effect.threadId,
                 runId: effect.request.runId,
                 scopeId: effect.request.scopeId,
+                lastAttempt: !willRetry,
               })
               .pipe(
                 Effect.mapError(

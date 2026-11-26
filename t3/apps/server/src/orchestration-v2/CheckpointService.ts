@@ -469,32 +469,47 @@ export const layer: Layer.Layer<
             toCheckpointRef: checkpointRef,
           };
           // A pull or rebase can change thousands of files the turn did not write.
-          const branchComparisons =
+          // A comparison Git refuses (edits that cannot be replayed across a branch switch) falls
+          // back to the plain diff: a failed summary must never leave the run unfinished.
+          const branchFiles =
             previousExists || hasTurnStart
-              ? yield* checkpointStore.listBranchComparisons(refs)
+              ? yield* checkpointStore.listBranchComparisons(refs).pipe(
+                  Effect.flatMap((branchComparisons) =>
+                    branchComparisons === null
+                      ? Effect.succeed(null)
+                      : Effect.forEach(branchComparisons, ({ branch }) =>
+                          checkpointStore
+                            .diffCheckpoints({
+                              ...refs,
+                              branch,
+                              ignoreWhitespace: false,
+                              format: "numstat",
+                            })
+                            .pipe(
+                              Effect.map((diff) =>
+                                parseTurnDiffFilesFromNumstat(diff).map((file) => ({
+                                  path: file.path,
+                                  branch,
+                                  kind: "modified",
+                                  additions: file.additions,
+                                  deletions: file.deletions,
+                                })),
+                              ),
+                            ),
+                        ).pipe(Effect.map((groups) => groups.flat())),
+                  ),
+                  Effect.catch((cause) =>
+                    Effect.logWarning("orchestration V2 checkpoint branch comparison failed", {
+                      scopeId: input.scope.id,
+                      checkpointRef,
+                      cause: String(cause),
+                    }).pipe(Effect.as(null)),
+                  ),
+                )
               : null;
           const files =
-            branchComparisons !== null
-              ? yield* Effect.forEach(branchComparisons, ({ branch }) =>
-                  checkpointStore
-                    .diffCheckpoints({
-                      ...refs,
-                      branch,
-                      ignoreWhitespace: false,
-                      format: "numstat",
-                    })
-                    .pipe(
-                      Effect.map((diff) =>
-                        parseTurnDiffFilesFromNumstat(diff).map((file) => ({
-                          path: file.path,
-                          branch,
-                          kind: "modified",
-                          additions: file.additions,
-                          deletions: file.deletions,
-                        })),
-                      ),
-                    ),
-                ).pipe(Effect.map((groups) => groups.flat()))
+            branchFiles !== null
+              ? branchFiles
               : previousExists || hasTurnStart
                 ? yield* Effect.all([
                     checkpointStore.diffCheckpoints({

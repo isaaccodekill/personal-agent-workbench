@@ -23,9 +23,11 @@ import * as ThreadManagement from "./ThreadManagementService.ts";
 import * as ThreadTitles from "./ThreadTitleRegenerationService.ts";
 
 it.effect.each([
-  ["starts the next turn after a post-capture Git status failure", false],
-  ["keeps the next turn queued when checkpoint capture fails", true],
-] as const)("%s", ([, captureFails]) => {
+  ["starts the next turn after a post-capture Git status failure", false, 5],
+  ["keeps the next turn queued when checkpoint capture fails", true, 5],
+  ["finishes the run without a checkpoint once capture retries are spent", true, 1],
+] as const)("%s", ([, captureFails, maxAttempts]) => {
+  const retriesSpent = captureFails && maxAttempts === 1;
   const threadId = ThreadId.make("thread:finalization-queue");
   const runId = RunId.make("run:finalization-queue");
   const scopeId = CheckpointScopeId.make("scope:finalization-queue");
@@ -71,10 +73,10 @@ it.effect.each([
         projections,
         observer,
         Layer.mock(CheckpointCapture.CheckpointCaptureServiceV2)({
-          execute: () =>
+          execute: (input) =>
             Effect.gen(function* () {
-              calls.push("capture");
-              if (captureFails) return yield* checkpointFailure;
+              calls.push(input.forceMissing === true ? "capture-missing" : "capture");
+              if (captureFails && input.forceMissing !== true) return yield* checkpointFailure;
             }),
         }),
       ),
@@ -98,7 +100,10 @@ it.effect.each([
     ),
   );
   const outbox = EffectOutbox.layer.pipe(Layer.provide(SqlitePersistence.layerMemory));
-  const worker = EffectWorker.layer.pipe(Layer.provideMerge(Layer.merge(executor, outbox)));
+  const worker = EffectWorker.layerWithOptions({ maxAttempts }).pipe(
+    Layer.provideMerge(Layer.merge(executor, outbox)),
+  );
+  const blocked = captureFails && !retriesSpent;
 
   return Effect.gen(function* () {
     const queue = yield* EffectOutbox.EffectOutboxV2;
@@ -118,15 +123,22 @@ it.effect.each([
       },
     ]);
 
-    assert.equal(yield* effectWorker.drain(2), captureFails ? 1 : 2);
+    assert.equal(yield* effectWorker.drain(2), blocked ? 1 : 2);
     const captured = Option.getOrThrow(yield* queue.get("effect:finalization-queue:capture"));
     const started = Option.getOrThrow(yield* queue.get("effect:finalization-queue:start"));
-    assert.equal(captured.status, captureFails ? "pending" : "succeeded");
+    assert.equal(captured.status, blocked ? "pending" : "succeeded");
     assert.equal(captured.attemptCount, 1);
-    assert.equal(started.status, captureFails ? "pending" : "succeeded");
-    assert.equal(started.attemptCount, captureFails ? 0 : 1);
-    assert.deepEqual(calls, captureFails ? ["capture"] : ["capture", "refresh", "start"]);
-    if (captureFails) assert.include(captured.lastError ?? "", "checkpoint storage unavailable");
+    assert.equal(started.status, blocked ? "pending" : "succeeded");
+    assert.equal(started.attemptCount, blocked ? 0 : 1);
+    assert.deepEqual(
+      calls,
+      blocked
+        ? ["capture"]
+        : retriesSpent
+          ? ["capture", "capture-missing", "refresh", "start"]
+          : ["capture", "refresh", "start"],
+    );
+    if (blocked) assert.include(captured.lastError ?? "", "checkpoint storage unavailable");
     else assert.equal(captured.lastError, null);
   }).pipe(Effect.provide(Layer.fresh(worker)));
 });

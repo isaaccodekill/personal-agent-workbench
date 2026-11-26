@@ -45,6 +45,8 @@ export class RunFinalizationService extends Context.Service<
       readonly threadId: ThreadId;
       readonly runId: RunId;
       readonly scopeId: CheckpointScopeId;
+      /** No retry follows a failure: finish the run with a missing checkpoint instead. */
+      readonly lastAttempt?: boolean;
     }) => Effect.Effect<void, RunFinalizationError>;
   }
 >()("t3/orchestration-v2/RunFinalizationService") {}
@@ -57,18 +59,26 @@ const make = Effect.gen(function* () {
   const finalize: RunFinalizationService["Service"]["finalize"] = Effect.fn(
     "RunFinalizationService.finalize",
   )(function* (input) {
-    yield* checkpointCapture
-      .execute(input)
-      .pipe(
-        Effect.mapError(
-          (cause) => new RunFinalizationError({ ...input, operation: "capture-checkpoint", cause }),
-        ),
-      );
+    const target = { threadId: input.threadId, runId: input.runId, scopeId: input.scopeId };
+    yield* checkpointCapture.execute(target).pipe(
+      // Once retries are spent, a run left waiting holds every queued message behind it.
+      Effect.catch((cause) =>
+        input.lastAttempt === true
+          ? Effect.logWarning("Checkpoint capture failed; finishing the run without one", {
+              ...target,
+              cause,
+            }).pipe(Effect.andThen(checkpointCapture.execute({ ...target, forceMissing: true })))
+          : Effect.fail(cause),
+      ),
+      Effect.mapError(
+        (cause) => new RunFinalizationError({ ...target, operation: "capture-checkpoint", cause }),
+      ),
+    );
     const projection = yield* projections
       .getCheckpointContext(input.threadId)
       .pipe(
         Effect.mapError(
-          (cause) => new RunFinalizationError({ ...input, operation: "refresh-workspace", cause }),
+          (cause) => new RunFinalizationError({ ...target, operation: "refresh-workspace", cause }),
         ),
       );
     const cwd = projection.checkpointScopes.find((scope) => scope.id === input.scopeId)?.cwd;
@@ -78,7 +88,7 @@ const make = Effect.gen(function* () {
         Effect.catchTags({
           RunFinalizationRefreshError: (cause) =>
             Effect.logWarning("Failed to refresh workspace after checkpoint capture", {
-              ...input,
+              ...target,
               cause,
             }),
         }),
