@@ -167,6 +167,73 @@ index 35a4eae..0ccbefa 100644
  ## [18.18.6] - 2026-11-09
  
  ### Added
+diff --git a/packages/coding-agent/src/memories/index.ts b/packages/coding-agent/src/memories/index.ts
+index 0a8985d..111fb1a 100644
+--- a/packages/coding-agent/src/memories/index.ts
++++ b/packages/coding-agent/src/memories/index.ts
+@@ -1372,7 +1372,12 @@ async function resolveMemoryModel(options: {
+ 	fallbackRole: string;
+ }): Promise<Model | undefined> {
+ 	const { modelRegistry, session, fallbackRole } = options;
+-	const requestedModel = session.settings.getModelRole(fallbackRole) || session.settings.getModelRole("default");
++	// A `memory` role, when set, takes both phases so a cheap `smol` model for
++	// titles does not also write the consolidated memory every session reads.
++	const requestedModel =
++		session.settings.getModelRole("memory") ||
++		session.settings.getModelRole(fallbackRole) ||
++		session.settings.getModelRole("default");
+ 	if (requestedModel) {
+ 		const resolved = resolveModelRoleValue(requestedModel, modelRegistry.getAll(), {
+ 			settings: session.settings,
+diff --git a/packages/coding-agent/src/memories/storage.ts b/packages/coding-agent/src/memories/storage.ts
+index d27615f..2a5c818 100644
+--- a/packages/coding-agent/src/memories/storage.ts
++++ b/packages/coding-agent/src/memories/storage.ts
+@@ -1,4 +1,6 @@
+ import { Database } from "bun:sqlite";
++import * as path from "node:path";
++import * as vcs from "@oh-my-pi/pi-natives/vcs";
+ 
+ export interface MemoryThread {
+ 	id: string;
+@@ -53,7 +55,36 @@ const DEFAULT_RETRY_REMAINING = 3;
+  * scope key, matching the filesystem's own case-insensitivity.
+  */
+ export function normalizeScopeCwd(cwd: string, platform: NodeJS.Platform = process.platform): string {
+-	return platform === "win32" ? cwd.toLowerCase() : cwd;
++	const scope = projectCheckoutRoot(cwd);
++	return platform === "win32" ? scope.toLowerCase() : scope;
++}
++
++const checkoutRootByCwd = new Map<string, string>();
++
++/**
++ * Map a linked git worktree to its main checkout so every worktree of one
++ * repository shares one memory. Hosts such as T3 Code start most sessions in a
++ * fresh worktree; scoped by worktree path, each session would begin with no
++ * memory and its own learnings would never reach the next one. A folder inside
++ * a worktree maps to the same folder inside the main checkout, so a monorepo
++ * subproject keeps its own scope. Folders outside git, and main checkouts, are
++ * returned unchanged.
++ */
++function projectCheckoutRoot(cwd: string): string {
++	const cached = checkoutRootByCwd.get(cwd);
++	if (cached !== undefined) return cached;
++	let scope = cwd;
++	try {
++		const info = vcs.gitInfo(cwd);
++		if (info && path.basename(info.commonDir) === ".git" && path.resolve(info.gitDir) !== path.resolve(info.commonDir)) {
++			const mainRoot = path.dirname(info.commonDir);
++			scope = path.join(mainRoot, path.relative(info.repoRoot, cwd));
++		}
++	} catch {
++		// Unreadable git metadata: keep the folder as its own scope.
++	}
++	checkoutRootByCwd.set(cwd, scope);
++	return scope;
+ }
+ 
+ /**
 diff --git a/packages/coding-agent/src/prompts/system/computer-use.md b/packages/coding-agent/src/prompts/system/computer-use.md
 index e4babe2..44b417a 100644
 --- a/packages/coding-agent/src/prompts/system/computer-use.md
@@ -399,6 +466,66 @@ index c602daf..10dbd9f 100644
  			capabilities: (): DesktopCapabilities => {
  				const { signal } = getContext();
  				throwIfAborted(signal);
+diff --git a/packages/coding-agent/test/memories/worktree-scope.test.ts b/packages/coding-agent/test/memories/worktree-scope.test.ts
+new file mode 100644
+index 0000000..1679cde
+--- /dev/null
++++ b/packages/coding-agent/test/memories/worktree-scope.test.ts
+@@ -0,0 +1,54 @@
++import { afterEach, describe, expect, it } from "bun:test";
++import * as fs from "node:fs/promises";
++import * as os from "node:os";
++import * as path from "node:path";
++import { getMemoryRoot } from "@oh-my-pi/pi-coding-agent/memories";
++import { normalizeScopeCwd } from "@oh-my-pi/pi-coding-agent/memories/storage";
++
++// Hosts such as T3 Code run most sessions in a fresh linked worktree. Scoped by
++// worktree path, every one of those sessions would start with no memory.
++describe("memory scope across git worktrees", () => {
++	let tempDir: string | undefined;
++
++	afterEach(async () => {
++		if (tempDir) await fs.rm(tempDir, { recursive: true, force: true });
++		tempDir = undefined;
++	});
++
++	async function git(cwd: string, ...args: string[]): Promise<void> {
++		const proc = Bun.spawn(["git", ...args], { cwd, stdout: "ignore", stderr: "pipe" });
++		if ((await proc.exited) !== 0) throw new Error(await new Response(proc.stderr).text());
++	}
++
++	async function repoWithWorktree(): Promise<{ main: string; worktree: string; plain: string }> {
++		tempDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "omp-memory-worktree-")));
++		const main = path.join(tempDir, "project");
++		const worktree = path.join(tempDir, "worktrees", "feature");
++		const plain = path.join(tempDir, "plain");
++		await fs.mkdir(path.join(main, "apps", "api"), { recursive: true });
++		await fs.mkdir(plain);
++		await git(main, "init", "-q");
++		await Bun.write(path.join(main, "apps", "api", "README.md"), "api\n");
++		await git(main, "add", ".");
++		await git(main, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
++		await git(main, "worktree", "add", "-q", "--detach", worktree);
++		return { main, worktree, plain };
++	}
++
++	it("gives every worktree of a repository the main checkout's memory", async () => {
++		const { main, worktree } = await repoWithWorktree();
++		expect(normalizeScopeCwd(worktree)).toBe(main);
++		expect(getMemoryRoot("/agent", worktree)).toBe(getMemoryRoot("/agent", main));
++	});
++
++	it("keeps a subfolder's own scope inside a worktree", async () => {
++		const { main, worktree } = await repoWithWorktree();
++		expect(normalizeScopeCwd(path.join(worktree, "apps", "api"))).toBe(path.join(main, "apps", "api"));
++	});
++
++	it("leaves main checkouts and folders outside git unchanged", async () => {
++		const { main, plain } = await repoWithWorktree();
++		expect(normalizeScopeCwd(main)).toBe(main);
++		expect(normalizeScopeCwd(plain)).toBe(plain);
++	});
++});
 diff --git a/packages/coding-agent/test/tools/computer-interaction.test.ts b/packages/coding-agent/test/tools/computer-interaction.test.ts
 new file mode 100644
 index 0000000..1000822
