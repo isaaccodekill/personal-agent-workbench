@@ -1,6 +1,10 @@
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
-import type { FileDiffContentsLoader, FileDiffMetadata } from "@pierre/diffs";
+import type {
+  DiffTokenEventBaseProps,
+  FileDiffContentsLoader,
+  FileDiffMetadata,
+} from "@pierre/diffs";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -109,6 +113,7 @@ import { DiffFileLoadingBoundary } from "./diffs/DiffFileLoadingBoundary";
 import { DiffFileStatus } from "./diffs/DiffFileStatus";
 import { projectCommitUrl } from "@t3tools/client-runtime/change-request-links";
 import { useOpenLink } from "../browser/useOpenLink";
+import { diffTokenFile, useGoToDefinition } from "./files/useGoToDefinition";
 
 type DiffThemeType = "light" | "dark";
 const AUTOMATIC_BASE_REF = "__automatic_base_ref__";
@@ -290,6 +295,17 @@ export default function DiffPanel({
     diffSelection.kind === "branch" ||
     diffSelection.kind === "unstaged" ||
     diffSelection.kind === "commit";
+  // Branch and uncommitted diffs show files as they are on disk; a past commit's lines would
+  // ask about code that has since changed.
+  const goToDefinition = useGoToDefinition({
+    environmentId: routeThreadRef.environmentId,
+    cwd: activeCwd ?? "",
+    threadRef:
+      activeCwd && (diffSelection.kind === "branch" || diffSelection.kind === "unstaged")
+        ? routeThreadRef
+        : null,
+    relativePath: null,
+  });
   const toolCallItems = useQuietThreadVisibleTurnItems(toolCallSelection ? routeThreadRef : null);
   const toolCallDetail = useTurnItemDetail(
     toolCallSelection && routeThreadRef
@@ -1541,6 +1557,14 @@ export default function DiffPanel({
                         themeType: resolvedTheme as DiffThemeType,
                         stickyHeaders: true,
                         onPostRender: codeViewReveal.flush,
+                        onTokenClick: (token, event, context) => {
+                          if (context.type !== "diff") return;
+                          goToDefinition(
+                            token,
+                            event,
+                            diffTokenFile(token as DiffTokenEventBaseProps, context.item.fileDiff),
+                          );
+                        },
                         ...(currentLoadDiffFiles ? { loadDiffFiles } : {}),
                       }}
                     />

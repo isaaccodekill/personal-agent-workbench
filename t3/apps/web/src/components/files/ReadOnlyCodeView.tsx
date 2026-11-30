@@ -1,4 +1,9 @@
-import type { CodeViewItem, File as FileInstance, PostRenderPhase } from "@pierre/diffs";
+import type {
+  CodeViewItem,
+  File as FileInstance,
+  PostRenderPhase,
+  TokenEventBase,
+} from "@pierre/diffs";
 
 import { StyledDiffCodeView } from "~/components/diffs/StyledDiffCodeView";
 import { useClientSettings } from "~/hooks/useSettings";
@@ -23,6 +28,8 @@ export default function ReadOnlyCodeView(props: {
     phase: PostRenderPhase,
   ) => void;
   readonly wordWrap?: boolean;
+  /** Token clicks, e.g. Cmd-click for go to definition. */
+  readonly onTokenClick?: (token: TokenEventBase, event: MouseEvent) => void;
 }) {
   const resolvedTheme = useRenderedAppearance();
   const defaultWordWrap = useClientSettings((settings) => settings.wordWrap);
@@ -38,7 +45,7 @@ export default function ReadOnlyCodeView(props: {
       },
     },
   ];
-  const { onPostRender } = props;
+  const { onPostRender, onTokenClick } = props;
   return (
     <StyledDiffCodeView
       key={`${props.name}:${resolvedTheme}`}
@@ -52,6 +59,12 @@ export default function ReadOnlyCodeView(props: {
         theme: resolveDiffThemeName(resolvedTheme),
         preferredHighlighter: PREFERRED_HIGHLIGHTER,
         themeType: resolvedTheme,
+        ...(onTokenClick
+          ? {
+              onTokenClick: (token: unknown, event: MouseEvent) =>
+                onTokenClick(token as TokenEventBase, event),
+            }
+          : {}),
         ...(onPostRender
           ? {
               onPostRender: (node: HTMLElement, instance: unknown, phase: PostRenderPhase) =>

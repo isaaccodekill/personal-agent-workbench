@@ -149,6 +149,10 @@ export function createProjectEnvironmentAtoms<R, E>(
     }),
     optimisticFile: (target: OptimisticProjectFileTarget) =>
       optimisticFileFamily(optimisticProjectFileKey(target)),
+    findDefinition: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:projects:find-definition",
+      tag: WS_METHODS.projectsFindDefinition,
+    }),
     create: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:project:create",
       execute: createProject,

@@ -291,6 +291,30 @@ export const ProjectSearchContentsResult = Schema.Struct({
 });
 export type ProjectSearchContentsResult = typeof ProjectSearchContentsResult.Type;
 
+/** Go to definition at a 1-based line and 0-based UTF-16 column of a workspace file. */
+export const ProjectFindDefinitionInput = Schema.Struct({
+  cwd: TrimmedNonEmptyString,
+  relativePath: TrimmedNonEmptyString.check(Schema.isMaxLength(PROJECT_READ_FILE_PATH_MAX_LENGTH)),
+  line: PositiveInt,
+  character: NonNegativeInt,
+});
+export type ProjectFindDefinitionInput = typeof ProjectFindDefinitionInput.Type;
+
+export const ProjectDefinitionLocation = Schema.Struct({
+  // Absolute path; it may lie outside the workspace (a dependency or standard library).
+  path: TrimmedNonEmptyString,
+  line: PositiveInt,
+  character: NonNegativeInt,
+});
+export type ProjectDefinitionLocation = typeof ProjectDefinitionLocation.Type;
+
+export const ProjectFindDefinitionResult = Schema.Struct({
+  // The language server that answered, or null when no server handles the file.
+  server: Schema.NullOr(Schema.String),
+  locations: Schema.Array(ProjectDefinitionLocation),
+});
+export type ProjectFindDefinitionResult = typeof ProjectFindDefinitionResult.Type;
+
 export const ProjectListEntriesInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   directoryPath: Schema.optional(TrimmedString),
@@ -406,6 +430,19 @@ export class ProjectSearchContentsError extends Schema.TaggedError<ProjectSearch
         decodedProjectErrorMessage(props) ??
         `Failed to search workspace contents in '${props.cwd}'.`,
     } as any);
+  }
+}
+
+export class ProjectFindDefinitionError extends Schema.TaggedError<ProjectFindDefinitionError>()(
+  "ProjectFindDefinitionError",
+  {
+    cwd: Schema.String,
+    relativePath: Schema.String,
+    detail: Schema.String,
+  },
+) {
+  override get message() {
+    return `Could not find the definition in '${this.relativePath}': ${this.detail}`;
   }
 }
 

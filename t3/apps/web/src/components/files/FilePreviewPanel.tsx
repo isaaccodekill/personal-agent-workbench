@@ -29,6 +29,7 @@ import {
   type FileContents,
   type PostRenderPhase,
   type SelectedLineRange,
+  type TokenEventBase,
 } from "@pierre/diffs";
 import {
   Editor,
@@ -106,6 +107,7 @@ import {
   FileSurfaceLoading,
 } from "./fileSurfaceChrome";
 import SourceFilePreview from "./ReadOnlyCodeView";
+import { useGoToDefinition } from "./useGoToDefinition";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { DiffCommentAnnotation } from "../diffs/DiffCommentAnnotation";
 import { projectFileCacheKey } from "./fileContentRevision";
@@ -660,6 +662,7 @@ interface EditableFileSurfaceProps {
   wordWrap: boolean;
   onPostRender: FilePostRender;
   onPendingChange: (relativePath: string, pending: boolean) => void;
+  onTokenClick: (token: TokenEventBase, event: MouseEvent) => void;
 }
 
 interface FileSelectionOverride {
@@ -679,6 +682,7 @@ function EditableFileSurface({
   wordWrap,
   onPostRender,
   onPendingChange,
+  onTokenClick,
 }: EditableFileSurfaceProps) {
   const addReviewComment = useComposerDraftStore((store) => store.addReviewComment);
   const removeReviewComment = useComposerDraftStore((store) => store.removeReviewComment);
@@ -885,6 +889,7 @@ function EditableFileSurface({
               onGutterUtilityClick: setSelectedRange,
               onLineSelectionChange: setSelectedRange,
               onLineSelectionEnd: handleLineSelectionEnd,
+              onTokenClick,
               overflow: wordWrap ? "wrap" : "scroll",
               theme: resolveDiffThemeName(resolvedTheme),
               preferredHighlighter: PREFERRED_HIGHLIGHTER,
@@ -942,6 +947,7 @@ function RenderedMarkdownSurface({
   | "revealRequestId"
   | "wordWrap"
   | "onPostRender"
+  | "onTokenClick"
 > & {
   threadRef: ScopedThreadRef;
   readOnly: boolean;
@@ -1176,6 +1182,12 @@ export default function FilePreviewPanel({
         ? resolvePathLinkTarget(relativePath, cwd)
         : null;
   const onFilePostRender = useFileLineReveal(relativePath, revealLine, revealRequestId);
+  const goToDefinition = useGoToDefinition({
+    environmentId,
+    cwd,
+    threadRef: attachment === undefined ? threadRef : null,
+    relativePath: attachment === undefined && !isHostFile ? relativePath : null,
+  });
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(
     canReadFiles &&
@@ -1519,6 +1531,7 @@ export default function FilePreviewPanel({
                 cacheKey={projectFileCacheKey(cwd, relativePath, file.data.contents)}
                 onPostRender={onFilePostRender}
                 wordWrap={wordWrap}
+                onTokenClick={goToDefinition}
               />
             ) : (
               <DiffWorkerPoolProvider>
@@ -1535,6 +1548,7 @@ export default function FilePreviewPanel({
                   wordWrap={wordWrap}
                   onPostRender={onFilePostRender}
                   onPendingChange={onPendingChange}
+                  onTokenClick={goToDefinition}
                 />
               </DiffWorkerPoolProvider>
             )

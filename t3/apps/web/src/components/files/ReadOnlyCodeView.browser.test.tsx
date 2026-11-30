@@ -62,3 +62,41 @@ it("opens the code view's own find for Cmd/Ctrl+F, and is recognised as a code v
     timeout: 5_000,
   });
 });
+
+it("reports the clicked name's line and column, for go to definition", async () => {
+  await preloadHighlighter({
+    themes: [resolveDiffThemeName("light"), resolveDiffThemeName("dark")],
+    langs: ["typescript"],
+    preferredHighlighter: PREFERRED_HIGHLIGHTER,
+  });
+  const clicks: Array<{ line: number; character: number; text: string }> = [];
+  const container = document.createElement("div");
+  container.style.cssText = "display: flex; width: 700px; height: 400px;";
+  await using screen = await render(
+    <ReadOnlyCodeView
+      name="tools.ts"
+      text={"const alpha = 1;\nconst needle = alpha;\n"}
+      onTokenClick={(token) =>
+        clicks.push({
+          line: token.lineNumber,
+          character: token.lineCharStart,
+          text: token.tokenText,
+        })
+      }
+    />,
+    { container },
+  );
+  const token = await vi.waitFor(
+    () => {
+      const root = screen.container.querySelector("diffs-container")?.shadowRoot;
+      const match = Array.from(root?.querySelectorAll<HTMLElement>("[data-char]") ?? []).find(
+        (element) => element.textContent === "alpha" && element.closest("[data-line='2']") !== null,
+      );
+      expect(match).toBeTruthy();
+      return match!;
+    },
+    { timeout: 10_000 },
+  );
+  token.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true, metaKey: true }));
+  expect(clicks).toEqual([{ line: 2, character: 15, text: "alpha" }]);
+});
