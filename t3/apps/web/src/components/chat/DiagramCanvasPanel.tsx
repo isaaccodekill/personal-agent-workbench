@@ -64,6 +64,10 @@ export default function DiagramCanvasPanel({
   const board = useBoardStore((s) => s.boards[key] ?? emptyBoard);
   const { resolvedTheme } = useTheme();
   const [api, setApi] = useState<ExcalidrawImperativeAPI | null>(null);
+  // Excalidraw hands over its API before it has loaded initialData, and that load
+  // replaces the whole scene. A diagram drawn in between is overwritten, so drawing
+  // waits for the first change event, which Excalidraw only emits once loaded.
+  const [loaded, setLoaded] = useState(false);
   const [editing, setEditing] = useState(false);
   const [commentMode, setCommentMode] = useState(false);
   const [selectedPin, setSelectedPin] = useState<string | null>(null);
@@ -339,12 +343,12 @@ export default function DiagramCanvasPanel({
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- restore snapshots delivered by the server into the external Excalidraw editor
   useEffect(() => {
-    if (!api || !remoteSceneVersion) return;
+    if (!api || !loaded || !remoteSceneVersion) return;
     const saved = useBoardStore.getState().boards[key];
     if (!saved) return;
     api.addFiles(Object.values(saved.files));
     api.updateScene({ elements: saved.elements, captureUpdate: CaptureUpdateAction.NEVER });
-  }, [api, key, remoteSceneVersion]);
+  }, [api, key, loaded, remoteSceneVersion]);
   const dismissProposal = (accepted = false) => {
     if (proposal?.serverProposalId && !accepted)
       void decideUpdate({
@@ -415,6 +419,7 @@ export default function DiagramCanvasPanel({
   useEffect(() => {
     if (
       !api ||
+      !loaded ||
       !proposal ||
       (proposal.targetId && !proposal.serverDiagramId) ||
       attempted.current.has(proposal.id)
@@ -422,7 +427,7 @@ export default function DiagramCanvasPanel({
       return;
     attempted.current.add(proposal.id);
     void applyProposal();
-  }, [api, proposal, applyProposal]);
+  }, [api, loaded, proposal, applyProposal]);
   const openPin = (x: number, y: number) => {
     const created: CanvasPin = { id: randomUUID(), x, y, comments: [] };
     if (api)
@@ -456,6 +461,7 @@ export default function DiagramCanvasPanel({
         theme={resolvedTheme}
         name="Workbench canvas"
         onChange={(elements, state, files) => {
+          if (!loaded) setLoaded(true);
           persistScene(elements, files);
           const selection = Object.keys(state.selectedElementIds).filter(
             (id) => state.selectedElementIds[id],

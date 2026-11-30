@@ -7,7 +7,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import { canvasEnvironment } from "../../state/canvas";
 import { useBoardStore, emptyBoard, type CanvasBoard } from "./board";
 import { canvasSyncError, useCanvasRemote } from "./remote";
-import { useCanvasWorkflow, type CanvasProposal } from "./workflow";
+import { diagramProposals, useCanvasWorkflow, type CanvasProposal } from "./workflow";
 
 function decodeScene(source: string) {
   const scene = JSON.parse(source) as Pick<CanvasBoard, "elements" | "files" | "sources">;
@@ -107,18 +107,7 @@ export function useCanvasSession(threadRef: ScopedThreadRef) {
       const proposals: CanvasProposal[] = current.filter(
         (p) => !p.serverProposalId && !p.serverDiagramId,
       );
-      for (const diagram of document.diagrams) {
-        const rendered = board.sources.find((s) => s.id === diagram.id);
-        if (rendered?.source === diagram.source) continue;
-        proposals.push({
-          id: `server:${diagram.id}:${diagram.revision}`,
-          format: diagram.format,
-          source: diagram.source,
-          serverDiagramId: diagram.id,
-          serverRevision: diagram.revision,
-          ...(rendered ? { targetId: diagram.id } : {}),
-        });
-      }
+      proposals.push(...diagramProposals(document.diagrams, board));
       for (const update of document.updates)
         proposals.push({
           id: update.id,

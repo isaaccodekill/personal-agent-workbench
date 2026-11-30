@@ -4,7 +4,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { randomUUID } from "../../lib/utils";
-import { canvasContext, emptyBoard, useBoardStore } from "./board";
+import { canvasContext, emptyBoard, useBoardStore, type CanvasBoard } from "./board";
 
 export interface CanvasProposal {
   id: string;
@@ -15,6 +15,37 @@ export interface CanvasProposal {
   source: string;
   targetId?: string | undefined;
   baseRevision?: number | undefined;
+}
+
+/**
+ * Diagrams the board still has to draw. One recorded without any elements on the board
+ * was lost before it was drawn, so it is drawn again; a deleted diagram keeps its
+ * elements (marked deleted) and is not restored.
+ */
+export function diagramProposals(
+  diagrams: ReadonlyArray<{
+    id: string;
+    format: "mermaid" | "excalidraw";
+    source: string;
+    revision: number;
+  }>,
+  board: Pick<CanvasBoard, "elements" | "sources">,
+): CanvasProposal[] {
+  return diagrams.flatMap((diagram) => {
+    const rendered = board.sources.find((s) => s.id === diagram.id);
+    const drawn = board.elements.some((e) => e.customData?.canvasSourceId === diagram.id);
+    if (rendered?.source === diagram.source && drawn) return [];
+    return [
+      {
+        id: `server:${diagram.id}:${diagram.revision}`,
+        format: diagram.format,
+        source: diagram.source,
+        serverDiagramId: diagram.id,
+        serverRevision: diagram.revision,
+        ...(rendered && drawn ? { targetId: diagram.id } : {}),
+      },
+    ];
+  });
 }
 interface CanvasTurn {
   revealId?: string | undefined;
