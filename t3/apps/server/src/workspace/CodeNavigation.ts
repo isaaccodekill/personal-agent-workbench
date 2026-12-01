@@ -4,9 +4,14 @@
  * between clicks and stopped after IDLE_SHUTDOWN_MS without requests.
  */
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFSP from "node:fs/promises";
+import * as NodePath from "node:path";
 
 import type { ProjectFindDefinitionInput, ProjectFindDefinitionResult } from "@t3tools/contracts";
 import { ProjectFindDefinitionError } from "@t3tools/contracts";
+import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { isNetworkPath } from "@t3tools/shared/path";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -138,6 +143,24 @@ export function ompCommandFromSettings(settings: {
   return null;
 }
 
+/**
+ * The project a file outside the chat's folder belongs to: its nearest git root, where the
+ * project's own language server is installed, or else the file's folder.
+ */
+export async function projectRootFor(file: string): Promise<string> {
+  let dir = NodePath.dirname(file);
+  for (;;) {
+    const isRoot = await NodeFSP.stat(NodePath.join(dir, ".git")).then(
+      () => true,
+      () => false,
+    );
+    if (isRoot) return dir;
+    const parent = NodePath.dirname(dir);
+    if (parent === dir) return NodePath.dirname(file);
+    dir = parent;
+  }
+}
+
 export class CodeNavigation extends Context.Service<
   CodeNavigation,
   {
@@ -205,17 +228,33 @@ export const layer = Layer.effect(
       if (command === null) {
         return yield* fail("Go to definition needs the OMP provider set up in T3.");
       }
-      const root = yield* workspacePaths
-        .normalizeWorkspaceRoot(input.cwd)
-        .pipe(Effect.mapError(() => fail("The workspace folder is not available.")));
-      const resolved = yield* workspacePaths
-        .resolveRelativePathWithinRoot({ workspaceRoot: root, relativePath: input.relativePath })
-        .pipe(Effect.mapError(() => fail("The file is outside the workspace.")));
-      const process = processFor(command, root);
+      const requested = input.relativePath.trim();
+      const hostPath = requested.startsWith("~/")
+        ? expandHomePath(requested, yield* HostProcess.HomeDirectory)
+        : requested;
+      if (isNetworkPath(hostPath)) {
+        return yield* fail("Go to definition does not work on network paths.");
+      }
+      // A file opened by its full path, outside the chat's folder, uses its own repository.
+      const target = NodePath.isAbsolute(hostPath)
+        ? yield* Effect.promise(async () => {
+            const file = NodePath.resolve(hostPath);
+            return { root: await projectRootFor(file), file };
+          })
+        : yield* Effect.gen(function* () {
+            const root = yield* workspacePaths
+              .normalizeWorkspaceRoot(input.cwd)
+              .pipe(Effect.mapError(() => fail("The workspace folder is not available.")));
+            const resolved = yield* workspacePaths
+              .resolveRelativePathWithinRoot({ workspaceRoot: root, relativePath: requested })
+              .pipe(Effect.mapError(() => fail("The file is outside the workspace.")));
+            return { root, file: resolved.absolutePath };
+          });
+      const process = processFor(command, target.root);
       const result = yield* Effect.tryPromise({
         try: () =>
           process.request({
-            file: resolved.absolutePath,
+            file: target.file,
             line: input.line,
             character: input.character,
           }),

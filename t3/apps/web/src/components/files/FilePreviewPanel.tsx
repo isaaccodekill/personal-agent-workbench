@@ -1186,7 +1186,8 @@ export default function FilePreviewPanel({
     environmentId,
     cwd,
     threadRef: attachment === undefined ? threadRef : null,
-    relativePath: attachment === undefined && !isHostFile ? relativePath : null,
+    // Files opened by their full path (outside the chat's folder) look up in their own repository.
+    relativePath: attachment === undefined ? relativePath : null,
   });
   // Mounting the file read under the workspace mutation id refetches it after each mutation.
   useAtomMount(

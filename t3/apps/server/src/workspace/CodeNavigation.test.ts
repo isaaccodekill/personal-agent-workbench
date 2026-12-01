@@ -5,7 +5,26 @@ import * as NodePath from "node:path";
 
 import { assert, it } from "@effect/vitest";
 
-import { ompCommandFromSettings, startServeProcess } from "./CodeNavigation.ts";
+import { ompCommandFromSettings, projectRootFor, startServeProcess } from "./CodeNavigation.ts";
+
+it("looks up a file outside the chat's folder in its own repository", async () => {
+  const dir = await NodeFSP.realpath(
+    await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-project-root-")),
+  );
+  try {
+    const repo = NodePath.join(dir, "repo");
+    await NodeFSP.mkdir(NodePath.join(repo, ".git"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(repo, "src", "deep"), { recursive: true });
+    await NodeFSP.mkdir(NodePath.join(dir, "loose"), { recursive: true });
+    assert.strictEqual(await projectRootFor(NodePath.join(repo, "src", "deep", "a.ts")), repo);
+    assert.strictEqual(
+      await projectRootFor(NodePath.join(dir, "loose", "b.ts")),
+      NodePath.join(dir, "loose"),
+    );
+  } finally {
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
 
 it("finds the OMP launcher among provider instances", () => {
   assert.strictEqual(
